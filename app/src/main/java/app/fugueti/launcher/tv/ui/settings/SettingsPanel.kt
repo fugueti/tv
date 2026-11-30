@@ -61,9 +61,25 @@ import app.fugueti.launcher.tv.data.WallpaperBase
 import app.fugueti.launcher.tv.data.WallpaperColors
 import app.fugueti.launcher.tv.data.PromoChannelPackages
 import app.fugueti.launcher.tv.data.WindUnit
+import app.fugueti.launcher.tv.data.ClockLayout
+import app.fugueti.launcher.tv.data.ClockStyle
+import app.fugueti.launcher.tv.data.ClockWeight
+import app.fugueti.launcher.tv.data.ClockSize
+import app.fugueti.launcher.tv.data.ClockDate
+import app.fugueti.launcher.tv.data.ClockFormat
+import app.fugueti.launcher.tv.data.ClockSeparator
+import app.fugueti.launcher.tv.data.Weather
+import app.fugueti.launcher.tv.ui.home.ClockWeather
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.TransformOrigin
 import app.fugueti.launcher.tv.data.isRowVisible
 import app.fugueti.launcher.tv.data.isVisible
 import app.fugueti.launcher.tv.system.SystemActions
+import app.fugueti.launcher.tv.system.UpdateState
+import app.fugueti.launcher.tv.system.Updates
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.tv.material3.Button
+import kotlinx.coroutines.delay
 import app.fugueti.launcher.tv.system.qrBitmap
 import app.fugueti.launcher.tv.ui.components.rememberAppImage
 import app.fugueti.launcher.tv.ui.home.HomeUiState
@@ -78,6 +94,8 @@ sealed interface SettingsRoute {
     data object Weather : SettingsRoute
     data object City : SettingsRoute
     data object Wind : SettingsRoute
+    data object ClockLayouts : SettingsRoute
+    data object ClockStyles : SettingsRoute
     data object About : SettingsRoute
     data object Donate : SettingsRoute
     data class Qr(val title: String, val text: String, @StringRes val hint: Int) : SettingsRoute
@@ -96,7 +114,6 @@ private val Donations = listOf(
 private val PanelWidth = 400.dp
 
 private const val GITHUB_URL = "https://github.com/fugueti/tv"
-private const val SUPPORT_URL = "https://github.com/fugueti/tv/issues"
 private const val DEVELOPER_URL = "https://github.com/victorwalter"
 
 /**
@@ -117,11 +134,30 @@ fun SettingsPanel(
     BackHandler(onBack = onBack)
     val firstFocus = remember(route) { FocusRequester() }
     var donationPreview by remember { mutableStateOf(Donations.first()) }
+    var layoutPreview by remember { mutableStateOf(state.settings.clockLayout) }
 
     // In Donate the QR fills the free area: an opaque backdrop keeps the home screen from competing with it.
-    val backdrop = if (route == SettingsRoute.Donate) Color(0xFF0B0F14) else Color.Black.copy(alpha = 0.35f)
+    val backdrop = if (route == SettingsRoute.Donate || route == SettingsRoute.ClockLayouts || route == SettingsRoute.ClockStyles) Color(0xFF0B0F14) else Color.Black.copy(alpha = 0.35f)
     Box(Modifier.fillMaxSize().background(backdrop)) {
         // In Donate, the focused item's QR shows large in the free area left of the panel.
+        // In Clock layout, the focused option is drawn large, with the real weather, left of the panel.
+        if (route == SettingsRoute.ClockLayouts || route == SettingsRoute.ClockStyles) {
+            Box(
+                // Anchored on the right like on the home screen: the weather grows to the left.
+                Modifier.fillMaxHeight().fillMaxWidth().padding(end = PanelWidth + 48.dp),
+                contentAlignment = Alignment.CenterEnd,
+            ) {
+                ClockWeather(
+                    if (route == SettingsRoute.ClockLayouts) layoutPreview else state.settings.clockLayout,
+                    state.settings.clockStyle,
+                    state.weather ?: PreviewWeather,
+                    modifier = Modifier.graphicsLayer {
+                        scaleX = 1.25f; scaleY = 1.25f
+                        transformOrigin = TransformOrigin(1f, 0.5f)
+                    },
+                )
+            }
+        }
         if (route == SettingsRoute.Donate) {
             DonationPreview(
                 donation = donationPreview,
@@ -154,6 +190,8 @@ fun SettingsPanel(
                         SettingsRoute.Rows -> rowsItems(state, viewModel, onRequestChannels)
                         SettingsRoute.Weather -> weatherItems(state, viewModel, onNavigate)
                         SettingsRoute.Wind -> windItems(state, viewModel)
+                        SettingsRoute.ClockStyles -> clockStyleItems(state.settings.clockStyle, viewModel::setClockStyle)
+                        SettingsRoute.ClockLayouts -> clockLayoutItems(state, viewModel) { layoutPreview = it }
                         SettingsRoute.City -> item { CityEditor(state.settings.weatherCity, viewModel::setWeatherCity, onBack) }
                         SettingsRoute.About -> aboutItems(system, onNavigate)
                         SettingsRoute.Donate -> donateItems(onNavigate) { donationPreview = it }
@@ -176,6 +214,8 @@ private fun title(route: SettingsRoute): String = when (route) {
     SettingsRoute.Weather -> stringResource(R.string.settings_weather)
     SettingsRoute.City -> stringResource(R.string.weather_city)
     SettingsRoute.Wind -> stringResource(R.string.weather_wind_unit)
+    SettingsRoute.ClockLayouts -> stringResource(R.string.clock_layout)
+    SettingsRoute.ClockStyles -> stringResource(R.string.clock_style)
     SettingsRoute.About -> stringResource(R.string.settings_about)
     SettingsRoute.Donate -> stringResource(R.string.about_donate)
     is SettingsRoute.Qr -> route.title
@@ -185,9 +225,9 @@ private fun title(route: SettingsRoute): String = when (route) {
 
 private fun LazyListScope.mainItems(onNavigate: (SettingsRoute) -> Unit) {
     item { SettingRow(R.string.settings_apps, stringResource(R.string.settings_apps_desc), chevron = true) { onNavigate(SettingsRoute.Apps) } }
+    item { SettingRow(R.string.settings_weather, chevron = true) { onNavigate(SettingsRoute.Weather) } }
     item { SettingRow(R.string.settings_rows, stringResource(R.string.settings_rows_desc), chevron = true) { onNavigate(SettingsRoute.Rows) } }
     item { SettingRow(R.string.settings_wallpaper, chevron = true) { onNavigate(SettingsRoute.Wallpaper) } }
-    item { SettingRow(R.string.settings_weather, chevron = true) { onNavigate(SettingsRoute.Weather) } }
     item { SettingRow(R.string.settings_about, chevron = true) { onNavigate(SettingsRoute.About) } }
 }
 
@@ -298,31 +338,28 @@ private fun LazyListScope.colorItems(state: HomeUiState, viewModel: HomeViewMode
 
 private fun LazyListScope.weatherItems(state: HomeUiState, viewModel: HomeViewModel, onNavigate: (SettingsRoute) -> Unit) {
     val s = state.settings
+    // Everything below "Show weather" only applies to the weather: disabled while it is off.
+    val on = s.weatherEnabled
+    item { SettingRow(R.string.clock_style, chevron = true) { onNavigate(SettingsRoute.ClockStyles) } }
+    item { SwitchRow(R.string.weather_show, null, s.weatherEnabled) { viewModel.setWeatherEnabled(!s.weatherEnabled) } }
     item {
-        ListItem(
-            selected = false,
-            onClick = { viewModel.setWeatherEnabled(!s.weatherEnabled) },
-            headlineContent = { Text(stringResource(R.string.weather_show)) },
-            trailingContent = { Switch(checked = s.weatherEnabled, onCheckedChange = null) },
-        )
-    }
-    item {
-        ListItem(
-            selected = false,
-            onClick = { viewModel.setWeatherImperial(!s.weatherImperial) },
-            headlineContent = { Text(stringResource(R.string.weather_imperial)) },
-            supportingContent = { Text(stringResource(R.string.weather_imperial_desc)) },
-            trailingContent = { Switch(checked = s.weatherImperial, onCheckedChange = null) },
-        )
-    }
-    item {
-        SettingRow(R.string.weather_wind_unit, stringResource(windLabel(s.weatherWindUnit)), chevron = true) {
-            onNavigate(SettingsRoute.Wind)
+        SettingRow(R.string.clock_layout, stringResource(clockLayoutLabel(s.clockLayout).first), chevron = true, enabled = on) {
+            onNavigate(SettingsRoute.ClockLayouts)
         }
     }
     item {
-        SettingRow(R.string.weather_city, s.weatherCity.ifBlank { stringResource(R.string.weather_city_auto) }, chevron = true) {
+        SettingRow(R.string.weather_city, s.weatherCity.ifBlank { stringResource(R.string.weather_city_auto) }, chevron = true, enabled = on) {
             onNavigate(SettingsRoute.City)
+        }
+    }
+    item {
+        SwitchRow(R.string.weather_imperial, R.string.weather_imperial_desc, s.weatherImperial, enabled = on) {
+            viewModel.setWeatherImperial(!s.weatherImperial)
+        }
+    }
+    item {
+        SettingRow(R.string.weather_wind_unit, stringResource(windLabel(s.weatherWindUnit)), chevron = true, enabled = on) {
+            onNavigate(SettingsRoute.Wind)
         }
     }
     item {
@@ -331,6 +368,89 @@ private fun LazyListScope.weatherItems(state: HomeUiState, viewModel: HomeViewMo
             fontSize = 12.sp,
             color = Color.White.copy(alpha = 0.6f),
             modifier = Modifier.padding(16.dp),
+        )
+    }
+}
+
+private fun clockLayoutLabel(layout: ClockLayout): Pair<Int, Int> = when (layout) {
+    ClockLayout.ALTERNATING -> R.string.clock_layout_alternating to R.string.clock_layout_alternating_desc
+    ClockLayout.LINE -> R.string.clock_layout_line to R.string.clock_layout_line_desc
+    ClockLayout.BESIDE -> R.string.clock_layout_beside to R.string.clock_layout_beside_desc
+    ClockLayout.BLOCK -> R.string.clock_layout_block to R.string.clock_layout_block_desc
+    ClockLayout.MINIMAL -> R.string.clock_layout_minimal to R.string.clock_layout_minimal_desc
+}
+
+/** Shown in the layout preview while the real weather has not loaded (or is turned off). */
+private val PreviewWeather = Weather(
+    temperature = 23, imperial = false, icon = R.drawable.weather_partly, description = R.string.weather_partly_cloudy,
+    place = "", minTemperature = 19, maxTemperature = 26, humidity = 72, pressure = 1018, windSpeed = 5.0, windDirection = 135,
+)
+
+private inline fun <reified E : Enum<E>> E.next(): E = enumValues<E>().let { it[(ordinal + 1) % it.size] }
+
+/** Each row cycles through its values on click; the preview on the left updates live. */
+private fun LazyListScope.clockStyleItems(style: ClockStyle, onChange: (ClockStyle) -> Unit) {
+    item {
+        SettingRow(R.string.clock_weight, stringResource(when (style.weight) {
+            ClockWeight.THIN -> R.string.clock_weight_thin
+            ClockWeight.LIGHT -> R.string.clock_weight_light
+            ClockWeight.REGULAR -> R.string.clock_weight_regular
+            ClockWeight.BOLD -> R.string.clock_weight_bold
+        })) { onChange(style.copy(weight = style.weight.next())) }
+    }
+    item {
+        SettingRow(R.string.clock_size, stringResource(when (style.size) {
+            ClockSize.SMALL -> R.string.clock_size_small
+            ClockSize.MEDIUM -> R.string.clock_size_medium
+            ClockSize.LARGE -> R.string.clock_size_large
+        })) { onChange(style.copy(size = style.size.next())) }
+    }
+    item {
+        SettingRow(R.string.clock_date, stringResource(when (style.date) {
+            ClockDate.NONE -> R.string.clock_date_none
+            ClockDate.BELOW -> R.string.clock_date_below
+            ClockDate.BESIDE -> R.string.clock_date_beside
+        })) { onChange(style.copy(date = style.date.next())) }
+    }
+    item {
+        SettingRow(R.string.clock_format, stringResource(when (style.format) {
+            ClockFormat.SYSTEM -> R.string.clock_format_system
+            ClockFormat.H24 -> R.string.clock_format_24
+            ClockFormat.H12 -> R.string.clock_format_12
+        })) { onChange(style.copy(format = style.format.next())) }
+    }
+    item {
+        SettingRow(R.string.clock_separator, stringResource(when (style.separator) {
+            ClockSeparator.COLON -> R.string.clock_separator_colon
+            ClockSeparator.SPACE -> R.string.clock_separator_space
+            ClockSeparator.DOT -> R.string.clock_separator_dot
+        })) { onChange(style.copy(separator = style.separator.next())) }
+    }
+    item { SwitchRow(R.string.clock_seconds, null, style.seconds) { onChange(style.copy(seconds = !style.seconds)) } }
+}
+
+@Composable
+private fun SwitchRow(@StringRes title: Int, @StringRes desc: Int?, checked: Boolean, enabled: Boolean = true, onClick: () -> Unit) {
+    ListItem(
+        selected = false,
+        enabled = enabled,
+        onClick = onClick,
+        headlineContent = { Text(stringResource(title)) },
+        supportingContent = desc?.let { { Text(stringResource(it)) } },
+        trailingContent = { Switch(checked = checked, onCheckedChange = null) },
+    )
+}
+
+private fun LazyListScope.clockLayoutItems(state: HomeUiState, viewModel: HomeViewModel, onFocus: (ClockLayout) -> Unit) {
+    items(ClockLayout.entries, key = { it.name }) { layout ->
+        val (name, desc) = clockLayoutLabel(layout)
+        ListItem(
+            selected = false,
+            onClick = { viewModel.setClockLayout(layout) },
+            modifier = Modifier.onFocusChanged { if (it.isFocused) onFocus(layout) },
+            headlineContent = { Text(stringResource(name)) },
+            supportingContent = { Text(stringResource(desc), maxLines = 2) },
+            trailingContent = { if (state.settings.clockLayout == layout) CheckIcon() },
         )
     }
 }
@@ -385,12 +505,9 @@ private fun LazyListScope.aboutItems(system: SystemActions, onNavigate: (Setting
             Text(stringResource(R.string.about_version, version), fontSize = 14.sp, color = Color.White.copy(alpha = 0.7f))
         }
     }
+    item { UpdateSection() }
     fun link(title: String, url: String) {
         if (!system.openUrl(url)) onNavigate(SettingsRoute.Qr(title, url, R.string.about_scan_link))
-    }
-    item {
-        val title = stringResource(R.string.about_support)
-        SettingRow(R.string.about_support, "github.com/fugueti/tv/issues") { link(title, SUPPORT_URL) }
     }
     item {
         val title = stringResource(R.string.about_github)
@@ -438,6 +555,48 @@ private fun DonationPreview(donation: Donation, modifier: Modifier) {
     }
 }
 
+/**
+ * Below the version, as in Fugueti Launcher's About: checks on open, then "Download update" →
+ * progress → "Install update" (the system installer takes over).
+ */
+@Composable
+private fun UpdateSection() {
+    val context = LocalContext.current
+    val state by Updates.state.collectAsStateWithLifecycle()
+    LaunchedEffect(Unit) { Updates.checkNow(context) }
+    // Opened from the badge: the button takes focus, so OK downloads and then installs.
+    val button = remember { FocusRequester() }
+    val actionable = state is UpdateState.Available || state is UpdateState.Downloaded
+    LaunchedEffect(state::class) {
+        if (actionable) {
+            delay(100)
+            runCatching { button.requestFocus() }
+        }
+    }
+    val note = Color.White.copy(alpha = 0.7f)
+    Column(Modifier.fillMaxWidth().padding(bottom = 12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        when (val s = state) {
+            UpdateState.Idle -> Unit
+            UpdateState.Checking -> Text(stringResource(R.string.update_checking), fontSize = 14.sp, color = note)
+            UpdateState.UpToDate -> Text(stringResource(R.string.update_up_to_date), fontSize = 14.sp, color = note)
+            UpdateState.Failed -> Text(stringResource(R.string.update_failed), fontSize = 14.sp, color = Color(0xFFFF8A80))
+            is UpdateState.Available -> Button(onClick = { Updates.download(context) }, modifier = Modifier.focusRequester(button)) {
+                Text(stringResource(R.string.update_download, s.update.version))
+            }
+            is UpdateState.Downloading -> {
+                Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp).height(6.dp).clip(RoundedCornerShape(3.dp)).background(Color.White.copy(alpha = 0.2f))) {
+                    Box(Modifier.fillMaxWidth(s.progress.coerceIn(0f, 1f)).fillMaxHeight().background(MaterialTheme.colorScheme.primary))
+                }
+                Spacer(Modifier.height(6.dp))
+                Text(stringResource(R.string.update_downloading, (s.progress * 100).toInt()), fontSize = 13.sp, color = note)
+            }
+            is UpdateState.Downloaded -> Button(onClick = { Updates.install(context) }, modifier = Modifier.focusRequester(button)) {
+                Text(stringResource(R.string.update_install, s.update.version))
+            }
+        }
+    }
+}
+
 @Composable
 private fun QrView(route: SettingsRoute.Qr) {
     val qr = remember(route.text) { qrBitmap(route.text) }
@@ -460,10 +619,12 @@ private fun SettingRow(
     summary: String? = null,
     checked: Boolean = false,
     chevron: Boolean = false,
+    enabled: Boolean = true,
     onClick: () -> Unit,
 ) {
     ListItem(
         selected = false,
+        enabled = enabled,
         onClick = onClick,
         headlineContent = { Text(stringResource(title)) },
         supportingContent = summary?.let { { Text(it, maxLines = 2) } },

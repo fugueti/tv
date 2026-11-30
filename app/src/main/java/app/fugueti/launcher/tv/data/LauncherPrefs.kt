@@ -43,6 +43,15 @@ class LauncherPrefs(context: Context) {
             weatherEnabled = p[WEATHER_ENABLED] ?: defaults.weatherEnabled,
             weatherImperial = p[WEATHER_IMPERIAL] ?: defaults.weatherImperial,
             weatherCity = p[WEATHER_CITY].orEmpty(),
+            clockStyle = ClockStyle(
+                weight = enumOr(p[CLOCK_WEIGHT], defaults.clockStyle.weight),
+                size = enumOr(p[CLOCK_SIZE], defaults.clockStyle.size),
+                date = enumOr(p[CLOCK_DATE], defaults.clockStyle.date),
+                format = enumOr(p[CLOCK_FORMAT], defaults.clockStyle.format),
+                seconds = p[CLOCK_SECONDS] ?: defaults.clockStyle.seconds,
+                separator = enumOr(p[CLOCK_SEPARATOR], defaults.clockStyle.separator),
+            ),
+            clockLayout = p[CLOCK_LAYOUT]?.let { runCatching { ClockLayout.valueOf(it) }.getOrNull() } ?: defaults.clockLayout,
         )
     }
 
@@ -91,6 +100,15 @@ class LauncherPrefs(context: Context) {
 
     suspend fun setWeatherEnabled(enabled: Boolean) = edit { it[WEATHER_ENABLED] = enabled }
     suspend fun setWeatherImperial(imperial: Boolean) = edit { it[WEATHER_IMPERIAL] = imperial }
+    suspend fun setClockStyle(style: ClockStyle) = edit {
+        it[CLOCK_WEIGHT] = style.weight.name
+        it[CLOCK_SIZE] = style.size.name
+        it[CLOCK_DATE] = style.date.name
+        it[CLOCK_FORMAT] = style.format.name
+        it[CLOCK_SECONDS] = style.seconds
+        it[CLOCK_SEPARATOR] = style.separator.name
+    }
+    suspend fun setClockLayout(layout: ClockLayout) = edit { it[CLOCK_LAYOUT] = layout.name }
     suspend fun setWeatherCity(city: String) = edit { it[WEATHER_CITY] = city.trim() }
 
     private suspend fun edit(block: (MutablePreferences) -> Unit) {
@@ -112,8 +130,18 @@ class LauncherPrefs(context: Context) {
         val WEATHER_ENABLED = booleanPreferencesKey("weather_enabled")
         val WEATHER_IMPERIAL = booleanPreferencesKey("weather_imperial")
         val WEATHER_CITY = stringPreferencesKey("weather_city")
+        val CLOCK_LAYOUT = stringPreferencesKey("clock_layout")
+        val CLOCK_WEIGHT = stringPreferencesKey("clock_weight")
+        val CLOCK_SIZE = stringPreferencesKey("clock_size")
+        val CLOCK_DATE = stringPreferencesKey("clock_date")
+        val CLOCK_FORMAT = stringPreferencesKey("clock_format")
+        val CLOCK_SECONDS = booleanPreferencesKey("clock_seconds")
+        val CLOCK_SEPARATOR = stringPreferencesKey("clock_separator")
     }
 }
+
+private inline fun <reified E : Enum<E>> enumOr(raw: String?, default: E): E =
+    raw?.let { runCatching { enumValueOf<E>(it) }.getOrNull() } ?: default
 
 // Package names never contain '\n', so it works as a separator that preserves order.
 internal fun decodeList(raw: String?): List<String> =

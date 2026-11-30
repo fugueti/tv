@@ -21,6 +21,7 @@ import app.fugueti.launcher.tv.data.ChannelRepository
 import app.fugueti.launcher.tv.data.InstalledApp
 import app.fugueti.launcher.tv.data.TvProgram
 import app.fugueti.launcher.tv.system.SystemActions
+import app.fugueti.launcher.tv.system.Updates
 import app.fugueti.launcher.tv.ui.components.LocalAppImageLoader
 import app.fugueti.launcher.tv.ui.home.HomeScreen
 import app.fugueti.launcher.tv.ui.home.HomeViewModel
@@ -48,6 +49,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         val imageLoader = AppImageLoader(applicationContext)
         val system = SystemActions(this)
+        Updates.init(this)
 
         // We are the home screen: Back with nothing open does nothing.
         onBackPressedDispatcher.addCallback(this) { }

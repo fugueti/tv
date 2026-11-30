@@ -1,0 +1,315 @@
+package app.fugueti.launcher.tv.system
+
+import android.app.AlarmManager
+import android.app.PendingIntent
+import android.content.ActivityNotFoundException
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.util.Log
+import androidx.core.content.FileProvider
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import org.json.JSONObject
+import java.io.File
+import java.net.HttpURLConnection
+import java.net.URL
+import java.security.MessageDigest
+import java.time.Duration
+import java.time.LocalTime
+import java.time.ZonedDateTime
+
+/** Release versions `X.Y.Z`, as in the `vX.Y.Z` tags. */
+object AppVersion {
+    fun parse(version: String): List<Int>? {
+        val parts = version.trim().removePrefix("v").split('.')
+        if (parts.size != 3) return null
+        return parts.map { it.toIntOrNull()?.takeIf { n -> n >= 0 } ?: return null }
+    }
+
+    /** Whether [latest] is newer than [current]; false when either does not parse. */
+    fun isNewer(latest: String, current: String): Boolean {
+        val l = parse(latest) ?: return false
+        val c = parse(current) ?: return false
+        for (i in l.indices) if (l[i] != c[i]) return l[i] > c[i]
+        return false
+    }
+}
+
+/** The latest GitHub release when it is newer than the installed version. */
+data class FoundUpdate(val version: String, val url: String, val sha256: String?)
+
+/** What About shows below the version (same steps as Fugueti Launcher). */
+sealed interface UpdateState {
+    data object Idle : UpdateState
+    data object Checking : UpdateState
+    data object UpToDate : UpdateState
+    data class Available(val update: FoundUpdate) : UpdateState
+    data class Downloading(val update: FoundUpdate, val progress: Float) : UpdateState
+    data class Downloaded(val update: FoundUpdate, val file: File) : UpdateState
+    data object Failed : UpdateState
+}
+
+/**
+ * Updates from the GitHub release marked "Latest" of fugueti/tv. Every day around [CHECK_TIME] an
+ * alarm checks for a newer release; when there is one the Fugueti icon on the home screen shows a
+ * "1" badge, and Fugueti → About downloads it and hands it to the system installer.
+ */
+object Updates {
+    private const val TAG = "FuguetiUpdates"
+    private const val LATEST_URL = "https://api.github.com/repos/fugueti/tv/releases/latest"
+    private const val APK_SUFFIX = ".release.apk"
+
+    private val CHECK_TIME: LocalTime = LocalTime.of(10, 0)
+    private val CHECK_WINDOW: Duration = Duration.ofMinutes(30)
+    private val CHECK_INTERVAL: Duration = Duration.ofDays(1)
+
+    private const val PREFS = "fugueti_updates"
+    private const val KEY_LAST_CHECK = "last_check"
+    private const val KEY_VERSION = "version"
+    private const val KEY_URL = "url"
+    private const val KEY_SHA = "sha256"
+
+    const val ACTION_CHECK = "app.fugueti.launcher.tv.update.CHECK"
+
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val mutex = Mutex()
+
+    private val _state = MutableStateFlow<UpdateState>(UpdateState.Idle)
+    val state: StateFlow<UpdateState> = _state.asStateFlow()
+
+    /** The update the daily check found (badge on the Fugueti icon); null when up to date. */
+    private val _available = MutableStateFlow<FoundUpdate?>(null)
+    val available: StateFlow<FoundUpdate?> = _available.asStateFlow()
+
+    private var initialized = false
+
+    /** Loads the last result and sets the alarm. Call from the activity; safe to call often. */
+    fun init(context: Context) {
+        val app = context.applicationContext
+        if (!initialized) {
+            initialized = true
+            _available.value = stored(app)
+            _available.value?.let { if (_state.value == UpdateState.Idle) _state.value = UpdateState.Available(it) }
+        }
+        schedule(app)
+    }
+
+    fun currentVersion(context: Context): String =
+        runCatching { context.packageManager.getPackageInfo(context.packageName, 0).versionName }.getOrNull().orEmpty()
+
+    /** Sets the alarm for the next check. A check missed by more than a day runs within minutes. */
+    fun schedule(context: Context) {
+        val alarmManager = context.getSystemService(AlarmManager::class.java) ?: return
+        val now = ZonedDateTime.now()
+        val lastCheck = prefs(context).getLong(KEY_LAST_CHECK, 0L)
+        val overdue = now.toInstant().toEpochMilli() - lastCheck > CHECK_INTERVAL.toMillis()
+        val triggerAt = if (overdue) {
+            now.plusMinutes(1)
+        } else {
+            val today = now.with(CHECK_TIME).withSecond(0).withNano(0)
+            if (today.isAfter(now)) today else today.plusDays(1)
+        }
+        alarmManager.setWindow(AlarmManager.RTC, triggerAt.toInstant().toEpochMilli(), CHECK_WINDOW.toMillis(), checkIntent(context))
+        Log.d(TAG, "Next update check at $triggerAt")
+    }
+
+    private fun checkIntent(context: Context): PendingIntent = PendingIntent.getBroadcast(
+        context,
+        0,
+        Intent(context, UpdateCheckReceiver::class.java).setAction(ACTION_CHECK),
+        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+    )
+
+    /** Background check (alarm), then the next alarm. */
+    fun runScheduledCheck(context: Context, onDone: () -> Unit) {
+        val app = context.applicationContext
+        scope.launch {
+            try {
+                check(app, showProgress = false)
+            } finally {
+                schedule(app)
+                onDone()
+            }
+        }
+    }
+
+    /** Check started by opening About: shows "Checking…" unless a download is under way. */
+    fun checkNow(context: Context) {
+        val app = context.applicationContext
+        when (_state.value) {
+            is UpdateState.Downloading, is UpdateState.Downloaded, UpdateState.Checking -> return
+            else -> scope.launch { check(app, showProgress = true) }
+        }
+    }
+
+    private suspend fun check(context: Context, showProgress: Boolean) = mutex.withLock {
+        if (showProgress) _state.value = UpdateState.Checking
+        try {
+            val update = fetchLatest(currentVersion(context))
+            prefs(context).edit().putLong(KEY_LAST_CHECK, System.currentTimeMillis()).apply()
+            store(context, update)
+            _available.value = update
+            val busy = _state.value is UpdateState.Downloading || _state.value is UpdateState.Downloaded
+            if (!busy) _state.value = update?.let { UpdateState.Available(it) } ?: UpdateState.UpToDate
+        } catch (e: Exception) {
+            Log.w(TAG, "Update check failed", e)
+            if (showProgress) _state.value = _available.value?.let { UpdateState.Available(it) } ?: UpdateState.Failed
+        }
+    }
+
+    private fun fetchLatest(current: String): FoundUpdate? {
+        val connection = (URL(LATEST_URL).openConnection() as HttpURLConnection).apply {
+            connectTimeout = 15_000
+            readTimeout = 15_000
+            setRequestProperty("Accept", "application/vnd.github+json")
+        }
+        val body = try {
+            if (connection.responseCode != 200) error("HTTP ${connection.responseCode}")
+            connection.inputStream.bufferedReader().use { it.readText() }
+        } finally {
+            connection.disconnect()
+        }
+        return parseRelease(body, current)
+    }
+
+    /** The release's APK when its tag is newer than [current]. */
+    fun parseRelease(json: String, current: String): FoundUpdate? {
+        val release = JSONObject(json)
+        val tag = release.getString("tag_name")
+        if (release.optBoolean("prerelease") || !AppVersion.isNewer(tag, current)) return null
+        val assets = release.getJSONArray("assets")
+        for (i in 0 until assets.length()) {
+            val asset = assets.getJSONObject(i)
+            if (!asset.getString("name").endsWith(APK_SUFFIX)) continue
+            val sha = asset.optString("digest").takeIf { it.startsWith("sha256:") }?.removePrefix("sha256:")
+            return FoundUpdate(tag.removePrefix("v"), asset.getString("browser_download_url"), sha)
+        }
+        return null
+    }
+
+    fun download(context: Context) {
+        val update = (_state.value as? UpdateState.Available)?.update ?: return
+        val app = context.applicationContext
+        _state.value = UpdateState.Downloading(update, 0f)
+        scope.launch {
+            val file = runCatching { downloadApk(app, update) }.onFailure { Log.w(TAG, "Download failed", it) }.getOrNull()
+            _state.value = if (file != null) UpdateState.Downloaded(update, file) else UpdateState.Failed
+        }
+    }
+
+    private fun downloadApk(context: Context, update: FoundUpdate): File {
+        val dir = File(context.cacheDir, "updates").apply { mkdirs() }
+        val file = File(dir, "FuguetiTV-update.apk").apply { delete() }
+        val digest = MessageDigest.getInstance("SHA-256")
+        val connection = (URL(update.url).openConnection() as HttpURLConnection).apply {
+            connectTimeout = 15_000
+            readTimeout = 30_000
+            instanceFollowRedirects = true
+        }
+        try {
+            if (connection.responseCode != 200) error("HTTP ${connection.responseCode}")
+            val total = connection.contentLengthLong.toFloat()
+            connection.inputStream.use { input ->
+                file.outputStream().use { output ->
+                    val buffer = ByteArray(64 * 1024)
+                    var done = 0L
+                    var lastStep = -1
+                    while (true) {
+                        val read = input.read(buffer)
+                        if (read < 0) break
+                        output.write(buffer, 0, read)
+                        digest.update(buffer, 0, read)
+                        done += read
+                        if (total > 0) {
+                            val progress = done / total
+                            val step = (progress * 100).toInt()
+                            if (step != lastStep) {
+                                lastStep = step
+                                _state.value = UpdateState.Downloading(update, progress)
+                            }
+                        }
+                    }
+                }
+            }
+        } finally {
+            connection.disconnect()
+        }
+        if (update.sha256 != null) {
+            val hash = digest.digest().joinToString("") { "%02x".format(it) }
+            if (!hash.equals(update.sha256, ignoreCase = true)) {
+                file.delete()
+                error("SHA-256 mismatch")
+            }
+        }
+        return file
+    }
+
+    /** Hands the APK to the system installer (it asks for "install unknown apps" itself). */
+    fun install(context: Context) {
+        val file = (_state.value as? UpdateState.Downloaded)?.file ?: return
+        val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+        val intent = Intent(Intent.ACTION_VIEW)
+            .setDataAndType(uri, "application/vnd.android.package-archive")
+            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+        try {
+            context.startActivity(intent)
+        } catch (e: ActivityNotFoundException) {
+            Log.w(TAG, "No package installer", e)
+            _state.value = UpdateState.Failed
+        }
+    }
+
+    private fun prefs(context: Context) = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+
+    private fun store(context: Context, update: FoundUpdate?) {
+        prefs(context).edit().apply {
+            if (update == null) {
+                remove(KEY_VERSION); remove(KEY_URL); remove(KEY_SHA)
+            } else {
+                putString(KEY_VERSION, update.version); putString(KEY_URL, update.url); putString(KEY_SHA, update.sha256)
+            }
+        }.apply()
+    }
+
+    /** The stored update, dropped once the app is already at (or past) that version. */
+    private fun stored(context: Context): FoundUpdate? {
+        val p = prefs(context)
+        val version = p.getString(KEY_VERSION, null) ?: return null
+        val url = p.getString(KEY_URL, null) ?: return null
+        if (!AppVersion.isNewer(version, currentVersion(context))) {
+            store(context, null)
+            return null
+        }
+        return FoundUpdate(version, url, p.getString(KEY_SHA, null))
+    }
+}
+
+/** Runs the daily check (alarm from [Updates.schedule]); not exported. */
+class UpdateCheckReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        if (intent.action != Updates.ACTION_CHECK) return
+        val pending = goAsync()
+        Updates.runScheduledCheck(context) { pending.finish() }
+    }
+}
+
+/** Restores the alarm after a reboot, an app update or a clock change. */
+class UpdateScheduleReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        when (intent.action) {
+            Intent.ACTION_BOOT_COMPLETED,
+            Intent.ACTION_MY_PACKAGE_REPLACED,
+            Intent.ACTION_TIME_CHANGED,
+            Intent.ACTION_TIMEZONE_CHANGED,
+            -> Updates.schedule(context)
+        }
+    }
+}

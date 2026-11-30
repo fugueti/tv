@@ -1,13 +1,25 @@
 package app.fugueti.launcher.tv.ui.home
 
 import androidx.annotation.DrawableRes
-import androidx.compose.animation.Crossfade
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.ui.res.stringArrayResource
 import app.fugueti.launcher.tv.data.WindUnit
+import app.fugueti.launcher.tv.data.ClockLayout
+import app.fugueti.launcher.tv.data.ClockStyle
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.wrapContentHeight
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Dp
+import androidx.compose.foundation.background
 import app.fugueti.launcher.tv.data.compassIndex
 import kotlinx.coroutines.delay
 import androidx.annotation.StringRes
@@ -44,6 +56,8 @@ import androidx.tv.material3.Icon
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Surface
 import androidx.tv.material3.Text
+import androidx.compose.foundation.layout.offset
+import androidx.compose.ui.zIndex
 import app.fugueti.launcher.tv.R
 import app.fugueti.launcher.tv.data.Weather
 import app.fugueti.launcher.tv.ui.components.Clock
@@ -52,11 +66,17 @@ import app.fugueti.launcher.tv.ui.components.Clock
 @Composable
 fun TopBar(
     weather: Weather?,
+    clockLayout: ClockLayout,
+    clockStyle: ClockStyle,
     onSearch: () -> Unit,
     onInputs: () -> Unit,
     onSleep: () -> Unit,
     onSettings: () -> Unit,
     onLauncherSettings: () -> Unit,
+    /** Shows a "1" badge on the Fugueti icon (an update is available). */
+    updateBadge: Boolean = false,
+    /** How far the clock and weather hang below the bar (can be negative). */
+    onOverflow: (Dp) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
@@ -87,26 +107,32 @@ fun TopBar(
             )
         }
 
-        Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+        Row {
             HomeIcon(R.drawable.ic_inputs, R.string.home_inputs, onInputs)
             HomeIcon(R.drawable.ic_sleep, R.string.home_sleep, onSleep)
-            HomeIcon(R.drawable.ic_fugueti, R.string.home_fugueti, onLauncherSettings)
+            HomeIcon(R.drawable.ic_fugueti, R.string.home_fugueti, onLauncherSettings, badge = updateBadge,
+                focusedLabel = if (updateBadge) R.string.update_available else null)
             HomeIcon(R.drawable.ic_settings, R.string.home_settings, onSettings)
         }
-        Spacer(Modifier.width(20.dp))
-        // Fixed width: the weather pages differ in width and must not push the icons around.
-        Column(horizontalAlignment = Alignment.End, modifier = Modifier.width(200.dp)) {
-            Clock()
-            if (weather != null) WeatherLine(weather)
+        Spacer(Modifier.width(8.dp))
+        // Only the icon row sets the bar's height: the clock and weather hang below it into the
+        // free space right of the "Apps" title, so the grid does not move down.
+        val density = LocalDensity.current
+        Box(Modifier.height(LabelClearance).wrapContentHeight(Alignment.Top, unbounded = true)) {
+            ClockWeather(
+                clockLayout, clockStyle, weather,
+                Modifier.onSizeChanged { onOverflow(with(density) { it.height.toDp() } - LabelClearance) },
+            )
         }
     }
 }
 
 /** Round icon; its label shows below only while focused (so it does not push the clock). */
 @Composable
-private fun HomeIcon(@DrawableRes icon: Int, @StringRes label: Int, onClick: () -> Unit) {
+private fun HomeIcon(@DrawableRes icon: Int, @StringRes label: Int, onClick: () -> Unit, badge: Boolean = false, @StringRes focusedLabel: Int? = null) {
     var focused by remember { mutableStateOf(false) }
-    Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.width(60.dp).padding(top = 10.dp)) {
+    Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.width(52.dp).padding(top = 10.dp)) {
+      Box {
         Surface(
             onClick = onClick,
             modifier = Modifier.size(52.dp).onFocusChanged { focused = it.isFocused },
@@ -125,10 +151,24 @@ private fun HomeIcon(@DrawableRes icon: Int, @StringRes label: Int, onClick: () 
                 modifier = Modifier.align(Alignment.Center).size(28.dp),
             )
         }
+        // Notification badge, like Android's app-icon dots: a red "1" on the top-right corner.
+        if (badge) Box(
+            Modifier
+                .align(Alignment.TopEnd)
+                // Above the focused (scaled) icon, which would otherwise cover it.
+                .zIndex(1f)
+                .offset(x = 4.dp, y = (-2).dp)
+                .size(18.dp)
+                .background(Color(0xFFE53935), CircleShape),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text("1", fontSize = 11.sp, color = Color.White, fontWeight = FontWeight.Bold)
+        }
+      }
         Box(Modifier.height(22.dp).padding(top = 4.dp), contentAlignment = Alignment.TopCenter) {
             // The label may be wider than the icon ("Configurações"): do not clip, overflow centered.
             if (focused) Text(
-                stringResource(label),
+                stringResource(focusedLabel ?: label),
                 fontSize = 12.sp,
                 color = Color.White,
                 maxLines = 1,
@@ -139,12 +179,83 @@ private fun HomeIcon(@DrawableRes icon: Int, @StringRes label: Int, onClick: () 
     }
 }
 
+/** Height of the icon row: the clock and the "beside" layout are centered on it. */
+private val IconRowHeight = 72.dp
+
+/** Bottom of a focused icon's label: weather wider than the clock starts below it, never over it. */
+private val LabelClearance = 88.dp
+
 /**
- * Weather below the clock, alternating every 10 s (like the old widget): temperature with icon,
- * and details (pressure, humidity, wind, low–high, description).
+ * Clock and weather in the [layout] chosen in Fugueti → Clock & Weather (also drawn as the preview
+ * there). Weather under the clock is right-aligned to it and may overflow to the left, so it never
+ * moves the icons or the clock.
  */
 @Composable
-private fun WeatherLine(weather: Weather) {
+fun ClockWeather(layout: ClockLayout, clockStyle: ClockStyle, weather: Weather?, modifier: Modifier = Modifier) {
+    if (layout == ClockLayout.BESIDE) {
+        Row(
+            modifier.heightIn(min = IconRowHeight),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            if (weather != null) TemperatureWithIcon(weather)
+            Clock(clockStyle)
+        }
+        return
+    }
+    Column(modifier, horizontalAlignment = Alignment.End) {
+        Box(Modifier.heightIn(min = IconRowHeight), contentAlignment = Alignment.CenterEnd) { Clock(clockStyle) }
+        Spacer(Modifier.height(LabelClearance - IconRowHeight))
+        if (weather != null) Box(Modifier.width(0.dp).wrapContentWidth(Alignment.End, unbounded = true)) {
+            when (layout) {
+                ClockLayout.ALTERNATING -> AlternatingWeather(weather)
+                ClockLayout.LINE -> Text(
+                    "${weather.temperature}${unit(weather)} · ${stringResource(weather.description)} · " +
+                        "${weather.minTemperature}–${weather.maxTemperature}°",
+                    fontSize = 18.sp, fontWeight = FontWeight.Light, color = Color.White, maxLines = 1,
+                )
+                ClockLayout.BLOCK -> Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                    TemperatureWithIcon(weather)
+                    Box(Modifier.width(1.dp).height(40.dp).background(Color.White.copy(alpha = 0.4f)))
+                    Column {
+                        DetailText(stringResource(weather.description) + " · ${weather.minTemperature}–${weather.maxTemperature}°")
+                        DetailText(stringResource(R.string.weather_humidity, weather.humidity) + " · " + windText(weather))
+                    }
+                }
+                ClockLayout.MINIMAL -> TemperatureWithIcon(weather)
+                ClockLayout.BESIDE -> Unit
+            }
+        }
+    }
+}
+
+private fun unit(weather: Weather) = if (weather.imperial) "°F" else "°C"
+
+@Composable
+private fun TemperatureWithIcon(weather: Weather) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Text("${weather.temperature}${unit(weather)}", fontSize = 30.sp, fontWeight = FontWeight.Thin, color = Color.White)
+        Image(painterResource(weather.icon), contentDescription = stringResource(weather.description), modifier = Modifier.size(40.dp))
+    }
+}
+
+@Composable
+private fun windText(weather: Weather): String {
+    val compass = stringArrayResource(R.array.compass)
+    val wind = stringResource(
+        when (weather.windUnit) {
+            WindUnit.KMH -> R.string.weather_wind_kmh
+            WindUnit.MS -> R.string.weather_wind_ms
+            WindUnit.MPH -> R.string.weather_wind_mph
+        },
+        weather.windSpeed,
+    )
+    return stringResource(R.string.weather_wind, compass[compassIndex(weather.windDirection)], wind)
+}
+
+/** Alternates every 10 s (like the old widget): temperature with icon, and details. */
+@Composable
+private fun AlternatingWeather(weather: Weather) {
     val pages = 2
     var page by remember { mutableIntStateOf(0) }
     LaunchedEffect(pages) {
@@ -153,34 +264,25 @@ private fun WeatherLine(weather: Weather) {
             page = (page + 1) % pages
         }
     }
-    val unit = if (weather.imperial) "°F" else "°C"
-    Crossfade(targetState = page % pages, animationSpec = tween(500), label = "weather", modifier = Modifier.height(64.dp)) { p ->
-        Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.Center, modifier = Modifier.height(64.dp)) {
-            when (p) {
-                0 -> Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text("${weather.temperature}$unit", fontSize = 30.sp, fontWeight = FontWeight.Light, color = Color.White)
-                    Image(painterResource(weather.icon), contentDescription = stringResource(weather.description), modifier = Modifier.size(40.dp))
-                }
-                else -> {
-                    val compass = stringArrayResource(R.array.compass)
-                    val wind = stringResource(
-                        when (weather.windUnit) {
-                            WindUnit.KMH -> R.string.weather_wind_kmh
-                            WindUnit.MS -> R.string.weather_wind_ms
-                            WindUnit.MPH -> R.string.weather_wind_mph
-                        },
-                        weather.windSpeed,
-                    )
-                    DetailText(
-                        stringResource(R.string.weather_pressure, weather.pressure) + "  " +
-                            stringResource(R.string.weather_humidity, weather.humidity),
-                    )
-                    DetailText(
-                        stringResource(R.string.weather_wind, compass[compassIndex(weather.windDirection)], wind) +
-                            "  ${weather.minTemperature}–${weather.maxTemperature} $unit",
-                    )
-                    DetailText(stringResource(weather.description))
-                }
+    // Pages are right-aligned during the fade too (Crossfade pins them to the left, which made the
+    // narrower page jump to the right once the transition ended).
+    AnimatedContent(
+        targetState = page % pages,
+        transitionSpec = { fadeIn(tween(500)) togetherWith fadeOut(tween(500)) using SizeTransform(clip = false) },
+        contentAlignment = Alignment.TopEnd,
+        label = "weather",
+        modifier = Modifier.height(64.dp),
+    ) { p ->
+        Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.Top, modifier = Modifier.height(64.dp)) {
+            if (p == 0) {
+                TemperatureWithIcon(weather)
+            } else {
+                DetailText(
+                    stringResource(R.string.weather_pressure, weather.pressure) + "  " +
+                        stringResource(R.string.weather_humidity, weather.humidity),
+                )
+                DetailText(windText(weather) + "  ${weather.minTemperature}–${weather.maxTemperature} ${unit(weather)}")
+                DetailText(stringResource(weather.description))
             }
         }
     }
@@ -188,5 +290,5 @@ private fun WeatherLine(weather: Weather) {
 
 @Composable
 private fun DetailText(text: String) {
-    Text(text, fontSize = 13.sp, color = Color.White, maxLines = 1)
+    Text(text, fontSize = 13.sp, fontWeight = FontWeight.Light, color = Color.White, maxLines = 1)
 }

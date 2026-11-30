@@ -43,6 +43,9 @@ import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -58,6 +61,8 @@ import app.fugueti.launcher.tv.system.SystemActions
 import app.fugueti.launcher.tv.ui.components.AppTileContent
 import app.fugueti.launcher.tv.ui.components.LocalAppImageLoader
 import app.fugueti.launcher.tv.ui.components.TileCard
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.fugueti.launcher.tv.system.Updates
 import app.fugueti.launcher.tv.ui.settings.SettingsPanel
 import app.fugueti.launcher.tv.ui.settings.SettingsRoute
 import kotlinx.coroutines.flow.Flow
@@ -123,17 +128,26 @@ fun HomeScreen(
     BackHandler(enabled = state.movingPackage != null) { viewModel.endMove(save = false) }
     BackHandler(enabled = state.movingRow != null) { viewModel.endRowMove(save = false) }
 
+    var clockOverflow by remember { mutableStateOf(0.dp) }
+    val update by Updates.available.collectAsStateWithLifecycle()
     Box(Modifier.fillMaxSize()) {
         Wallpaper(state.settings, viewModel.prefs.customWallpaperFile, focusedColor)
 
         Column(Modifier.fillMaxSize()) {
             TopBar(
                 weather = state.weather,
+                clockLayout = state.settings.clockLayout,
+                clockStyle = state.settings.clockStyle,
                 onSearch = system::search,
                 onInputs = system::openInputs,
                 onSleep = system::openSleepTimer,
                 onSettings = system::openSettings,
-                onLauncherSettings = { settingsStack = listOf(SettingsRoute.Main) },
+                // With an update waiting, the Fugueti icon goes straight to About to install it.
+                onLauncherSettings = {
+                    settingsStack = if (update != null) listOf(SettingsRoute.Main, SettingsRoute.About) else listOf(SettingsRoute.Main)
+                },
+                updateBadge = update != null,
+                onOverflow = { clockOverflow = it },
                 modifier = Modifier.padding(start = SafeHorizontal, end = SafeHorizontal, top = 24.dp),
             )
 
@@ -146,7 +160,10 @@ fun HomeScreen(
                 modifier = Modifier.fillMaxSize(),
             ) {
                 fullWidth("header") {
+                    // The "Apps" title row absorbs ~38 dp of clock/weather overhang; beyond that the
+                    // grid moves down so a tall clock (large, date, details) never covers the tiles.
                     Text(
+                        modifier = Modifier.padding(top = (clockOverflow - 38.dp).coerceAtLeast(0.dp)),
                         text = stringResource(R.string.row_apps),
                         fontSize = 22.sp,
                         color = Color.White,
@@ -171,11 +188,11 @@ fun HomeScreen(
                         onCloseMenu = { menuFor = null },
                         onFocused = { focusedApp = app },
                         menuActions = listOf(
-                            MenuAction(R.string.menu_open) { onLaunch(app) },
-                            MenuAction(R.string.menu_move) { viewModel.startMove(app.packageName) },
-                            MenuAction(R.string.menu_hide) { viewModel.setVisible(app, false) },
-                            MenuAction(R.string.menu_info) { system.openAppInfo(app.packageName) },
-                            MenuAction(R.string.menu_uninstall) { system.uninstall(app.packageName) },
+                            MenuAction(R.string.menu_open, R.drawable.ic_menu_open) { onLaunch(app) },
+                            MenuAction(R.string.menu_move, R.drawable.ic_menu_move) { viewModel.startMove(app.packageName) },
+                            MenuAction(R.string.menu_hide, R.drawable.ic_menu_hide) { viewModel.setVisible(app, false) },
+                            MenuAction(R.string.menu_info, R.drawable.ic_menu_info) { system.openAppInfo(app.packageName) },
+                            MenuAction(R.string.menu_uninstall, R.drawable.ic_menu_uninstall) { system.uninstall(app.packageName) },
                         ),
                         onMove = viewModel::moveBy,
                         onDrop = { viewModel.endMove(save = true) },
@@ -233,9 +250,9 @@ fun HomeScreen(
                             onCloseMenu = { programMenu = null },
                             menuActions = { program ->
                                 listOf(
-                                    MenuAction(R.string.menu_open) { onOpenProgram(program) },
-                                    MenuAction(R.string.menu_move_row) { viewModel.startRowMove(row.key) },
-                                    MenuAction(R.string.menu_remove_row) {
+                                    MenuAction(R.string.menu_open, R.drawable.ic_menu_open) { onOpenProgram(program) },
+                                    MenuAction(R.string.menu_move_row, R.drawable.ic_menu_move_row) { viewModel.startRowMove(row.key) },
+                                    MenuAction(R.string.menu_remove_row, R.drawable.ic_menu_remove) {
                                         // Move focus to the neighboring row before this one disappears;
                                         // otherwise focus falls to the first item on screen (search).
                                         scope.launch {
@@ -307,6 +324,7 @@ private fun AppTile(
 ) {
     val focus = remember { FocusRequester() }
     val bringIntoView = remember { BringIntoViewRequester() }
+    var bounds by remember { mutableStateOf(Rect.Zero) }
     LaunchedEffect(moving, index) {
         if (moving) {
             runCatching { focus.requestFocus() }
@@ -321,6 +339,7 @@ private fun AppTile(
             lifted = moving,
             modifier = Modifier
                 .focusRequester(focus)
+                .onGloballyPositioned { bounds = it.boundsInWindow() }
                 .bringIntoViewRequester(bringIntoView)
                 .onFocusChanged { if (it.isFocused) onFocused() }
                 .onPreviewKeyEvent { event ->
@@ -342,10 +361,16 @@ private fun AppTile(
             AppTileContent(app)
         }
         if (menuOpen) {
-            AppMenu(actions = menuActions, onDismiss = {
-                onCloseMenu()
-                runCatching { focus.requestFocus() }
-            })
+            AppMenu(
+                actions = menuActions,
+                title = app.label,
+                anchor = bounds,
+                anchorShape = RoundedCornerShape(6.dp),
+                onDismiss = {
+                    onCloseMenu()
+                    runCatching { focus.requestFocus() }
+                },
+            ) { AppTileContent(app) }
         }
     }
 }

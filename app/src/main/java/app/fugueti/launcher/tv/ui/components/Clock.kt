@@ -1,40 +1,102 @@
 package app.fugueti.launcher.tv.ui.components
 
 import android.text.format.DateFormat
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.tv.material3.Text
+import app.fugueti.launcher.tv.data.ClockDate
+import app.fugueti.launcher.tv.data.ClockFormat
+import app.fugueti.launcher.tv.data.ClockSeparator
+import app.fugueti.launcher.tv.data.ClockSize
+import app.fugueti.launcher.tv.data.ClockStyle
+import app.fugueti.launcher.tv.data.ClockWeight
 import kotlinx.coroutines.delay
+import java.text.SimpleDateFormat
 import java.util.Date
+import java.util.Locale
 
-/** Large thin clock; follows the system 12h/24h setting and updates on each minute. */
+/** The clock in the [style] chosen in Fugueti → Clock & Weather → Clock layout. */
 @Composable
-fun Clock(modifier: Modifier = Modifier) {
+fun Clock(style: ClockStyle, modifier: Modifier = Modifier) {
     val context = LocalContext.current
+    val step = if (style.seconds) 1_000L else 60_000L
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
-    LaunchedEffect(Unit) {
+    LaunchedEffect(step) {
         while (true) {
             now = System.currentTimeMillis()
-            delay(60_000 - now % 60_000)
+            delay(step - now % step)
         }
     }
-    val format = remember(context) { DateFormat.getTimeFormat(context) }
-    Text(
-        text = format.format(Date(now)),
-        fontSize = 54.sp,
-        fontFamily = FontFamily.SansSerif,
-        fontWeight = FontWeight.Thin,
-        color = Color.White,
-        modifier = modifier,
-    )
+    val is24 = when (style.format) {
+        ClockFormat.SYSTEM -> DateFormat.is24HourFormat(context)
+        ClockFormat.H24 -> true
+        ClockFormat.H12 -> false
+    }
+    val locale: Locale = LocalConfiguration.current.locales[0]
+    val sep = when (style.separator) {
+        ClockSeparator.COLON -> ":"
+        ClockSeparator.SPACE -> " "
+        ClockSeparator.DOT -> "·"
+    }
+    val hourPattern = if (is24) "HH" else "h"
+    val date = Date(now)
+    val hours = remember(hourPattern, locale) { SimpleDateFormat(hourPattern, locale) }.format(date)
+    val minutes = remember(locale) { SimpleDateFormat("mm", locale) }.format(date)
+    val seconds = remember(locale) { SimpleDateFormat("ss", locale) }.format(date)
+    val amPm = if (is24) null else remember(locale) { SimpleDateFormat("a", locale) }.format(date)
+    val dateText = if (style.date == ClockDate.NONE) null else remember(locale) {
+        SimpleDateFormat(DateFormat.getBestDateTimePattern(locale, "EEEMMMd"), locale)
+    }.format(date)
+
+    val fontSize = when (style.size) {
+        ClockSize.SMALL -> 42.sp
+        ClockSize.MEDIUM -> 54.sp
+        ClockSize.LARGE -> 68.sp
+    }
+    val weight = when (style.weight) {
+        ClockWeight.THIN -> FontWeight.Thin
+        ClockWeight.LIGHT -> FontWeight.Light
+        ClockWeight.REGULAR -> FontWeight.Normal
+        ClockWeight.BOLD -> FontWeight.Bold
+    }
+    // Tight line height: the clock is centered on the icon row, the font's default leading is too tall.
+    val textStyle = TextStyle(fontSize = fontSize, fontWeight = weight, color = Color.White, lineHeight = fontSize * 1.05f)
+    val small = TextStyle(fontSize = fontSize * 0.3f, fontWeight = FontWeight.Light, color = Color.White)
+
+    val time: @Composable () -> Unit = {
+        Text(hours + sep + minutes + if (style.seconds) "$sep$seconds" else "", style = textStyle)
+    }
+    val timeWithAmPm: @Composable () -> Unit = {
+        Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            time()
+            if (amPm != null) Text(amPm, style = small)
+        }
+    }
+    when (style.date) {
+        ClockDate.BESIDE -> Row(modifier, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+            Text(dateText!!, style = small.copy(fontSize = 18.sp))
+            timeWithAmPm()
+        }
+        ClockDate.BELOW -> Column(modifier, horizontalAlignment = Alignment.End) {
+            timeWithAmPm()
+            Text(dateText!!, style = small.copy(fontSize = 16.sp))
+        }
+        ClockDate.NONE -> Column(modifier, horizontalAlignment = Alignment.End) { timeWithAmPm() }
+    }
 }

@@ -3,6 +3,36 @@ package app.fugueti.launcher.tv.data
 import androidx.annotation.StringRes
 import app.fugueti.launcher.tv.R
 
+/** How the clock and the weather are arranged in the top-right corner. */
+enum class ClockLayout {
+    /** Only icon and temperature under the clock. */
+    MINIMAL,
+    /** Weather under the clock, alternating temperature and details every 10 s. */
+    ALTERNATING,
+    /** One fixed line under the clock: temperature, description, low–high. */
+    LINE,
+    /** Fixed block under the clock: temperature with icon, details next to it. */
+    BLOCK,
+    /** Icon and temperature beside the clock (left of it). */
+    BESIDE,
+}
+
+enum class ClockWeight { THIN, LIGHT, REGULAR, BOLD }
+enum class ClockSize { SMALL, MEDIUM, LARGE }
+enum class ClockDate { NONE, BELOW, BESIDE }
+enum class ClockFormat { SYSTEM, H24, H12 }
+enum class ClockSeparator { COLON, SPACE, DOT }
+
+/** Clock appearance (Fugueti → Clock & Weather → Clock layout). */
+data class ClockStyle(
+    val weight: ClockWeight = ClockWeight.THIN,
+    val size: ClockSize = ClockSize.MEDIUM,
+    val date: ClockDate = ClockDate.NONE,
+    val format: ClockFormat = ClockFormat.SYSTEM,
+    val seconds: Boolean = false,
+    val separator: ClockSeparator = ClockSeparator.COLON,
+)
+
 enum class WallpaperBase { PICTURE, SOLID, CUSTOM }
 
 /** Wind speed unit (the value sent to Open-Meteo as `wind_speed_unit`). */
@@ -67,4 +97,6 @@ data class LauncherSettings(
     val weatherImperial: Boolean = false,
     /** City or "lat, lon". Empty = approximate location from the IP address. */
     val weatherCity: String = "",
+    val clockLayout: ClockLayout = ClockLayout.ALTERNATING,
+    val clockStyle: ClockStyle = ClockStyle(),
 )

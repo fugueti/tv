@@ -36,16 +36,24 @@ to the TV program guide. `SHA256SUMS.txt` in each
 
 - **Home screen:** the Fugueti illustration (or a solid color, your own image, or a tint that
   follows the focused app), voice search, Inputs, Sleep timer, clock and weather.
-- **App grid:** TV apps in install order; long press to open, move, hide, see app info or
-  uninstall. Regular phone apps stay hidden until you turn them on in *Fugueti → Apps*.
+- **App grid:** TV apps in install order. Long press an app to dim the screen and open its menu:
+  open, move, hide, app info or uninstall. Regular phone apps stay hidden until you turn them on
+  in *Fugueti → Apps*.
+
+  <img alt="Long-press menu on an app" src="docs/screenshot-menu.webp" width="480px">
+- **Clock:** thin, light, regular or bold; small, medium or large; optional date below or beside
+  it; 12-hour, 24-hour or the system setting; `:`, space or `·` separator; optional seconds
+  (*Fugueti → Clock & Weather → Clock layout*).
 - **Google TV rows:** *Continue watching* and each app's channels (Stremio, YouTube, Netflix…).
   Long press a poster to move or remove its row; bring rows back in *Fugueti → Rows*.
 - **No ads by default:** promotional channels (Sony Select, Google Apps Spotlight, TCL Selected,
   Google Play Movies storefronts) stay hidden unless you turn them on.
 - **Manufacturer menus:** Inputs and Sleep open the TV's own source list and sleep timer on TCL
   and Sony sets, with standard Android fallbacks elsewhere.
-- **Weather** from [Open-Meteo](https://open-meteo.com/): °C or °F, wind in km/h, m/s or mph.
-- English and Portuguese (Brazil).
+- **Weather** from [Open-Meteo](https://open-meteo.com/), in five layouts with a live preview:
+  minimal, alternating (temperature and details every 10 s), single line, full block, or beside
+  the clock. °C or °F, wind in km/h, m/s or mph, automatic or manual location.
+- English, Portuguese (Brazil), Spanish, French, German and Italian.
 
 ## Privacy
 
@@ -54,7 +62,7 @@ to the TV program guide. `SHA256SUMS.txt` in each
   only after you allow it.
 - Weather requests go to Open-Meteo with your city (or coordinates). With no city set, an
   approximate location comes from your IP address through [ipwho.is](https://ipwho.is/). Weather
-  can be turned off in *Fugueti → Weather*.
+  can be turned off in *Fugueti → Clock & Weather*.
 - Row posters are loaded from the image addresses the apps themselves publish.
 - Fugueti TV hides itself from other launchers' app lists while it is the default home screen.
 
@@ -75,5 +83,7 @@ next to the release.
 ## License
 
 GPL-3.0-or-later (see [LICENSE](LICENSE)). Interface icons come from
-[Material Icons](https://github.com/google/material-design-icons) (Apache 2.0). Weather data by
+[Material Icons](https://github.com/google/material-design-icons) (Apache 2.0). The font is
+[Google Sans Flex](https://github.com/googlefonts/googlesans-flex) (SIL Open Font License 1.1, see
+[LICENSE-FONT-OFL.txt](LICENSE-FONT-OFL.txt)). Weather data by
 [Open-Meteo.com](https://open-meteo.com/) (CC BY 4.0).

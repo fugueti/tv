@@ -1,5 +1,4 @@
 <resources>
-    <string name="app_name">Fugueti TV</string>
     <string name="launcher_settings_title">Fugueti Launcher</string>
     <string name="row_apps">Apps</string>
     <string name="empty_apps">Nenhum app encontrado</string>
@@ -25,7 +24,7 @@
     <string name="settings_apps_visible">Na tela inicial</string>
     <string name="settings_apps_hidden">Oculto</string>
     <string name="settings_wallpaper">Papel de parede</string>
-    <string name="settings_weather">Clima</string>
+    <string name="settings_weather">Relógio e clima</string>
     <string name="settings_about">Sobre</string>
 
     <string name="wallpaper_picture">Ilustração</string>
@@ -48,9 +47,42 @@
     <string name="color_sand">Areia</string>
 
     <string name="weather_show">Mostrar clima</string>
-    <string name="weather_imperial">Fahrenheit</string>
+    <string name="clock_style">Layout do relógio</string>
+    <string name="clock_weight">Estilo</string>
+    <string name="clock_weight_thin">Fino</string>
+    <string name="clock_weight_light">Leve</string>
+    <string name="clock_weight_regular">Regular</string>
+    <string name="clock_weight_bold">Negrito</string>
+    <string name="clock_size">Tamanho</string>
+    <string name="clock_size_small">Pequeno</string>
+    <string name="clock_size_medium">Médio</string>
+    <string name="clock_size_large">Grande</string>
+    <string name="clock_date">Data</string>
+    <string name="clock_date_none">Desligada</string>
+    <string name="clock_date_below">Abaixo do relógio</string>
+    <string name="clock_date_beside">Ao lado do relógio</string>
+    <string name="clock_format">Formato</string>
+    <string name="clock_format_system">Configuração do sistema</string>
+    <string name="clock_format_24">24 horas</string>
+    <string name="clock_format_12">12 horas (AM/PM)</string>
+    <string name="clock_seconds">Mostrar segundos</string>
+    <string name="clock_separator">Separador</string>
+    <string name="clock_separator_colon">Dois-pontos (14:58)</string>
+    <string name="clock_separator_space">Espaço (14 58)</string>
+    <string name="clock_separator_dot">Ponto (14·58)</string>
+    <string name="clock_layout">Layout do clima</string>
+    <string name="clock_layout_alternating">Alternado</string>
+    <string name="clock_layout_alternating_desc">Temperatura e detalhes se revezam a cada 10 s</string>
+    <string name="clock_layout_line">Linha única</string>
+    <string name="clock_layout_line_desc">Temperatura, condição e mín–máx sob o relógio</string>
+    <string name="clock_layout_beside">Ao lado do relógio</string>
+    <string name="clock_layout_beside_desc">Ícone e temperatura à esquerda do relógio</string>
+    <string name="clock_layout_block">Bloco completo</string>
+    <string name="clock_layout_block_desc">Temperatura com detalhes ao lado, sempre visíveis</string>
+    <string name="clock_layout_minimal">Mínimo</string>
+    <string name="clock_layout_minimal_desc">Só ícone e temperatura</string>
     <string name="weather_imperial_desc">Usar °F em vez de °C</string>
-    <string name="weather_city">Cidade</string>
+    <string name="weather_city">Localização</string>
     <string name="weather_city_auto">Automática (aproximada, pelo IP)</string>
     <string name="weather_city_hint">Nome da cidade ou “lat, lon”. Vazio = automática</string>
     <string name="weather_attribution">Dados do clima: Open-Meteo.com</string>
@@ -64,13 +96,17 @@
     <string name="weather_storm">Tempestade</string>
 
     <string name="about_version">Versão %1$s</string>
-    <string name="about_support">Suporte</string>
-    <string name="about_github">GitHub</string>
-    <string name="about_developer">Victor Walter</string>
     <string name="about_developer_role">Desenvolvimento</string>
     <string name="about_donate">Doar</string>
     <string name="about_donate_hint">Escaneie o QR code com sua carteira.</string>
     <string name="about_scan_link">Escaneie para abrir no celular</string>
+    <string name="update_checking">Procurando atualizações…</string>
+    <string name="update_up_to_date">O Fugueti está atualizado</string>
+    <string name="update_download">Baixar atualização %1$s</string>
+    <string name="update_downloading">Baixando… %1$d%%</string>
+    <string name="update_install">Instalar atualização %1$s</string>
+    <string name="update_failed">Não foi possível procurar atualizações</string>
+    <string name="update_available">Atualização disponível</string>
 
     <string name="row_watch_next">Continuar assistindo</string>
     <string name="rows_permission_title">Mostrar canais dos apps e Continuar assistindo</string>
@@ -86,15 +122,8 @@
     <string name="row_move_hint">▲ ▼ mover fileira · OK salvar · Voltar cancela</string>
     <string name="weather_humidity">umid. %1$d%%</string>
     <string name="weather_wind">vento %1$s %2$s</string>
-    <string name="weather_pressure">%1$d hPa</string>
-    <string name="weather_wind_ms">%1$.1f m/s</string>
-    <string name="weather_wind_mph">%1$.0f mph</string>
     <string-array name="compass"><item>N</item><item>NE</item><item>L</item><item>SE</item><item>S</item><item>SO</item><item>O</item><item>NO</item></string-array>
     <string name="donate_pick">Escolha uma opção para ver o QR code.</string>
     <string name="weather_wind_unit">Velocidade do vento</string>
-    <string name="wind_unit_kmh">km/h</string>
-    <string name="wind_unit_ms">m/s</string>
-    <string name="wind_unit_mph">mph</string>
-    <string name="weather_wind_kmh">%1$.0f km/h</string>
     <string name="row_promo_hidden">Promocional · oculta por padrão</string>
 </resources>

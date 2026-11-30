@@ -1,5 +1,5 @@
 <resources>
-    <string name="app_name">Fugueti TV</string>
+    <string name="app_name" translatable="false">Fugueti TV</string>
     <string name="launcher_settings_title">Fugueti Launcher</string>
     <string name="row_apps">Apps</string>
     <string name="empty_apps">No apps found</string>
@@ -25,7 +25,7 @@
     <string name="settings_apps_visible">Shown on home</string>
     <string name="settings_apps_hidden">Hidden</string>
     <string name="settings_wallpaper">Wallpaper</string>
-    <string name="settings_weather">Weather</string>
+    <string name="settings_weather">Clock &amp; Weather</string>
     <string name="settings_about">About</string>
 
     <string name="wallpaper_picture">Illustration</string>
@@ -48,9 +48,43 @@
     <string name="color_sand">Sand</string>
 
     <string name="weather_show">Show weather</string>
-    <string name="weather_imperial">Fahrenheit</string>
+    <string name="clock_style">Clock layout</string>
+    <string name="clock_weight">Style</string>
+    <string name="clock_weight_thin">Thin</string>
+    <string name="clock_weight_light">Light</string>
+    <string name="clock_weight_regular">Regular</string>
+    <string name="clock_weight_bold">Bold</string>
+    <string name="clock_size">Size</string>
+    <string name="clock_size_small">Small</string>
+    <string name="clock_size_medium">Medium</string>
+    <string name="clock_size_large">Large</string>
+    <string name="clock_date">Date</string>
+    <string name="clock_date_none">Off</string>
+    <string name="clock_date_below">Below the clock</string>
+    <string name="clock_date_beside">Beside the clock</string>
+    <string name="clock_format">Format</string>
+    <string name="clock_format_system">System setting</string>
+    <string name="clock_format_24">24-hour</string>
+    <string name="clock_format_12">12-hour (AM/PM)</string>
+    <string name="clock_seconds">Show seconds</string>
+    <string name="clock_separator">Separator</string>
+    <string name="clock_separator_colon">Colon (14:58)</string>
+    <string name="clock_separator_space">Space (14 58)</string>
+    <string name="clock_separator_dot">Dot (14·58)</string>
+    <string name="clock_layout">Weather layout</string>
+    <string name="clock_layout_alternating">Alternating</string>
+    <string name="clock_layout_alternating_desc">Temperature and details take turns every 10 s</string>
+    <string name="clock_layout_line">Single line</string>
+    <string name="clock_layout_line_desc">Temperature, conditions and low–high under the clock</string>
+    <string name="clock_layout_beside">Beside the clock</string>
+    <string name="clock_layout_beside_desc">Icon and temperature left of the clock</string>
+    <string name="clock_layout_block">Full block</string>
+    <string name="clock_layout_block_desc">Temperature with details next to it, always visible</string>
+    <string name="clock_layout_minimal">Minimal</string>
+    <string name="clock_layout_minimal_desc">Only icon and temperature</string>
+    <string name="weather_imperial" translatable="false">Fahrenheit</string>
     <string name="weather_imperial_desc">Use °F instead of °C</string>
-    <string name="weather_city">City</string>
+    <string name="weather_city">Location</string>
     <string name="weather_city_auto">Automatic (approximate, by IP address)</string>
     <string name="weather_city_hint">City name or “lat, lon”. Empty = automatic</string>
     <string name="weather_attribution">Weather data by Open-Meteo.com</string>
@@ -64,13 +98,19 @@
     <string name="weather_storm">Thunderstorm</string>
 
     <string name="about_version">Version %1$s</string>
-    <string name="about_support">Support</string>
-    <string name="about_github">GitHub</string>
-    <string name="about_developer">Victor Walter</string>
+    <string name="about_github" translatable="false">GitHub</string>
+    <string name="about_developer" translatable="false">Victor Walter</string>
     <string name="about_developer_role">Development</string>
     <string name="about_donate">Donate</string>
     <string name="about_donate_hint">Scan the QR code with your wallet.</string>
     <string name="about_scan_link">Scan to open on your phone</string>
+    <string name="update_checking">Checking for updates…</string>
+    <string name="update_up_to_date">Fugueti is up to date</string>
+    <string name="update_download">Download update %1$s</string>
+    <string name="update_downloading">Downloading… %1$d%%</string>
+    <string name="update_install">Install update %1$s</string>
+    <string name="update_failed">Could not check for updates</string>
+    <string name="update_available">Update available</string>
 
     <string name="row_watch_next">Continue watching</string>
     <string name="rows_permission_title">Show app channels and Continue watching</string>
@@ -86,15 +126,15 @@
     <string name="row_move_hint">▲ ▼ move row · OK save · Back cancel</string>
     <string name="weather_humidity">hum. %1$d%%</string>
     <string name="weather_wind">wind %1$s %2$s</string>
-    <string name="weather_pressure">%1$d hPa</string>
-    <string name="weather_wind_ms">%1$.1f m/s</string>
-    <string name="weather_wind_mph">%1$.0f mph</string>
+    <string name="weather_pressure" translatable="false">%1$d hPa</string>
+    <string name="weather_wind_ms" translatable="false">%1$.1f m/s</string>
+    <string name="weather_wind_mph" translatable="false">%1$.0f mph</string>
     <string-array name="compass"><item>N</item><item>NE</item><item>E</item><item>SE</item><item>S</item><item>SW</item><item>W</item><item>NW</item></string-array>
     <string name="donate_pick">Choose an option to see its QR code.</string>
     <string name="weather_wind_unit">Wind speed</string>
-    <string name="wind_unit_kmh">km/h</string>
-    <string name="wind_unit_ms">m/s</string>
-    <string name="wind_unit_mph">mph</string>
-    <string name="weather_wind_kmh">%1$.0f km/h</string>
+    <string name="wind_unit_kmh" translatable="false">km/h</string>
+    <string name="wind_unit_ms" translatable="false">m/s</string>
+    <string name="wind_unit_mph" translatable="false">mph</string>
+    <string name="weather_wind_kmh" translatable="false">%1$.0f km/h</string>
     <string name="row_promo_hidden">Promotional · hidden by default</string>
 </resources>

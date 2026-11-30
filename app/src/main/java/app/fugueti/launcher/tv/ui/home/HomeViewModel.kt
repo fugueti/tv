@@ -125,6 +125,8 @@ class HomeViewModel(
 
     fun setRowVisible(row: TvRow, visible: Boolean) = launch { prefs.setRowVisible(row, visible) }
     fun setWindUnit(unit: WindUnit) = launch { prefs.setWindUnit(unit) }
+    fun setClockStyle(style: app.fugueti.launcher.tv.data.ClockStyle) = launch { prefs.setClockStyle(style) }
+    fun setClockLayout(layout: app.fugueti.launcher.tv.data.ClockLayout) = launch { prefs.setClockLayout(layout) }
 
     // --- Preferences ------------------------------------------------------------------------
 
