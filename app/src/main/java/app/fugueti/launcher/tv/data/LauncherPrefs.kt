@@ -1,0 +1,122 @@
+package app.fugueti.launcher.tv.data
+
+import android.content.Context
+import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.MutablePreferences
+import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.booleanPreferencesKey
+import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.longPreferencesKey
+import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.core.stringSetPreferencesKey
+import androidx.datastore.preferences.preferencesDataStore
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.map
+import java.io.File
+
+private val Context.launcherPrefs: DataStore<Preferences> by preferencesDataStore(name = "launcher_prefs")
+
+/** Launcher preferences in DataStore. */
+class LauncherPrefs(context: Context) {
+    private val store = context.applicationContext.launcherPrefs
+
+    /** Custom wallpaper file (a local copy; the original may disappear). */
+    val customWallpaperFile: File = File(context.applicationContext.filesDir, "wallpaper_custom")
+
+    val settings: Flow<LauncherSettings> = store.data.map { p ->
+        val defaults = LauncherSettings()
+        LauncherSettings(
+            hidden = p[HIDDEN].orEmpty(),
+            shown = p[SHOWN].orEmpty(),
+            order = decodeList(p[ORDER]),
+            wallpaperBase = p[WALLPAPER_BASE]
+                ?.let { runCatching { WallpaperBase.valueOf(it) }.getOrNull() }
+                ?: defaults.wallpaperBase,
+            wallpaperColor = p[WALLPAPER_COLOR] ?: defaults.wallpaperColor,
+            wallpaperDynamic = p[WALLPAPER_DYNAMIC] ?: defaults.wallpaperDynamic,
+            customWallpaperVersion = p[CUSTOM_VERSION] ?: 0L,
+            rowOrder = decodeList(p[ROW_ORDER]),
+            removedRows = p[REMOVED_ROWS].orEmpty(),
+            enabledPromoRows = p[ENABLED_PROMO_ROWS].orEmpty(),
+            weatherWindUnit = p[WIND_UNIT]?.let { runCatching { WindUnit.valueOf(it) }.getOrNull() } ?: defaults.weatherWindUnit,
+            weatherEnabled = p[WEATHER_ENABLED] ?: defaults.weatherEnabled,
+            weatherImperial = p[WEATHER_IMPERIAL] ?: defaults.weatherImperial,
+            weatherCity = p[WEATHER_CITY].orEmpty(),
+        )
+    }
+
+    /** TV apps are stored in the hidden list; regular apps in the shown list. */
+    suspend fun setVisible(app: InstalledApp, visible: Boolean) = edit {
+        if (app.isLeanback) {
+            val current = it[HIDDEN].orEmpty()
+            it[HIDDEN] = if (visible) current - app.packageName else current + app.packageName
+        } else {
+            val current = it[SHOWN].orEmpty()
+            it[SHOWN] = if (visible) current + app.packageName else current - app.packageName
+        }
+    }
+
+    suspend fun setOrder(order: List<String>) = edit { it[ORDER] = encodeList(order) }
+
+    suspend fun setRowOrder(order: List<String>) = edit { it[ROW_ORDER] = encodeList(order) }
+
+    /** Promotional rows are opt-in (their own list); all others are opt-out. */
+    suspend fun setRowVisible(row: TvRow, visible: Boolean) = edit {
+        if (row.packageName in PromoChannelPackages) {
+            val current = it[ENABLED_PROMO_ROWS].orEmpty()
+            it[ENABLED_PROMO_ROWS] = if (visible) current + row.key else current - row.key
+        } else {
+            val current = it[REMOVED_ROWS].orEmpty()
+            it[REMOVED_ROWS] = if (visible) current - row.key else current + row.key
+        }
+    }
+
+    suspend fun setWindUnit(unit: WindUnit) = edit { it[WIND_UNIT] = unit.name }
+
+    suspend fun setWallpaperBase(base: WallpaperBase) = edit { it[WALLPAPER_BASE] = base.name }
+
+    suspend fun setWallpaperColor(argb: Int) = edit {
+        it[WALLPAPER_COLOR] = argb
+        it[WALLPAPER_BASE] = WallpaperBase.SOLID.name
+    }
+
+    suspend fun setWallpaperDynamic(enabled: Boolean) = edit { it[WALLPAPER_DYNAMIC] = enabled }
+
+    /** Call after writing [customWallpaperFile]. */
+    suspend fun onCustomWallpaperSaved() = edit {
+        it[CUSTOM_VERSION] = System.currentTimeMillis()
+        it[WALLPAPER_BASE] = WallpaperBase.CUSTOM.name
+    }
+
+    suspend fun setWeatherEnabled(enabled: Boolean) = edit { it[WEATHER_ENABLED] = enabled }
+    suspend fun setWeatherImperial(imperial: Boolean) = edit { it[WEATHER_IMPERIAL] = imperial }
+    suspend fun setWeatherCity(city: String) = edit { it[WEATHER_CITY] = city.trim() }
+
+    private suspend fun edit(block: (MutablePreferences) -> Unit) {
+        store.edit { block(it) }
+    }
+
+    private companion object {
+        val HIDDEN = stringSetPreferencesKey("hidden_apps")
+        val SHOWN = stringSetPreferencesKey("shown_apps")
+        val ORDER = stringPreferencesKey("app_order")
+        val WALLPAPER_BASE = stringPreferencesKey("wallpaper_base")
+        val WALLPAPER_COLOR = intPreferencesKey("wallpaper_color")
+        val WALLPAPER_DYNAMIC = booleanPreferencesKey("wallpaper_dynamic")
+        val CUSTOM_VERSION = longPreferencesKey("wallpaper_custom_version")
+        val ROW_ORDER = stringPreferencesKey("row_order")
+        val REMOVED_ROWS = stringSetPreferencesKey("removed_rows")
+        val ENABLED_PROMO_ROWS = stringSetPreferencesKey("enabled_promo_rows")
+        val WIND_UNIT = stringPreferencesKey("weather_wind_unit")
+        val WEATHER_ENABLED = booleanPreferencesKey("weather_enabled")
+        val WEATHER_IMPERIAL = booleanPreferencesKey("weather_imperial")
+        val WEATHER_CITY = stringPreferencesKey("weather_city")
+    }
+}
+
+// Package names never contain '\n', so it works as a separator that preserves order.
+internal fun decodeList(raw: String?): List<String> =
+    raw?.split('\n')?.filter { it.isNotBlank() }.orEmpty()
+
+internal fun encodeList(items: List<String>): String = items.joinToString("\n")
