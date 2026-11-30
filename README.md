@@ -14,14 +14,23 @@ and no ads.
 
 ## Install and use
 
-1. Download `FuguetiTV-<version>.release.apk` from the
-   [latest release](https://github.com/fugueti/tv/releases/latest) and install it on the TV
-   (for example with a file manager, or `adb install`). Android 7 or later.
-2. Press **HOME** on the remote and choose **Fugueti TV**, then *Always*.
-3. To see *Continue watching* and app channels, select the card under the app grid and allow
-   access to the TV program guide.
+The full guide, with screenshots and copyable commands, is at
+**[fugueti.app/tv](https://fugueti.app/tv/)**. Android 7 or later.
 
-`SHA256SUMS.txt` in each release lets you check the download.
+- **With ADB (recommended):** from a computer on the same network, install the APK and make it
+  the default home screen, even on TVs that never ask:
+
+  ```bash
+  adb connect <tv-ip>:5555
+  adb install -r FuguetiTV-<version>.release.apk
+  adb shell cmd package set-home-activity app.fugueti.launcher.tv/app.fugueti.launcher.tv.MainActivity
+  ```
+- **With the Downloader app:** on the TV, open Downloader, go to `fugueti.app/tv/apk`, install,
+  then press **HOME** on the remote and choose **Fugueti TV** → *Always*.
+
+To see *Continue watching* and app channels, select the card under the app grid and allow access
+to the TV program guide. `SHA256SUMS.txt` in each
+[release](https://github.com/fugueti/tv/releases/latest) lets you check the download.
 
 ## Features
 
