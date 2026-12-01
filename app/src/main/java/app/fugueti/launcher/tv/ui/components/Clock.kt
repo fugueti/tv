@@ -26,6 +26,7 @@ import app.fugueti.launcher.tv.data.ClockSeparator
 import app.fugueti.launcher.tv.data.ClockSize
 import app.fugueti.launcher.tv.data.ClockStyle
 import app.fugueti.launcher.tv.data.ClockWeight
+import app.fugueti.launcher.tv.ui.theme.FuguetiFont
 import kotlinx.coroutines.delay
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -64,20 +65,12 @@ fun Clock(style: ClockStyle, modifier: Modifier = Modifier) {
         SimpleDateFormat(DateFormat.getBestDateTimePattern(locale, "EEEMMMd"), locale)
     }.format(date)
 
-    val fontSize = when (style.size) {
-        ClockSize.SMALL -> 42.sp
-        ClockSize.MEDIUM -> 54.sp
-        ClockSize.LARGE -> 68.sp
-    }
-    val weight = when (style.weight) {
-        ClockWeight.THIN -> FontWeight.Thin
-        ClockWeight.LIGHT -> FontWeight.Light
-        ClockWeight.REGULAR -> FontWeight.Normal
-        ClockWeight.BOLD -> FontWeight.Bold
-    }
+    val fontSize = style.size.fontSize()
+    val weight = style.weight.fontWeight()
     // Tight line height: the clock is centered on the icon row, the font's default leading is too tall.
-    val textStyle = TextStyle(fontSize = fontSize, fontWeight = weight, color = Color.White, lineHeight = fontSize * 1.05f)
-    val small = TextStyle(fontSize = fontSize * 0.3f, fontWeight = FontWeight.Light, color = Color.White)
+    val textStyle = TextStyle(fontFamily = FuguetiFont, fontSize = fontSize, fontWeight = weight, color = Color.White, lineHeight = fontSize * 1.05f)
+    // Date and AM/PM scale with the time, but never below the weather detail text (13 sp).
+    val small = TextStyle(fontFamily = FuguetiFont, fontSize = maxOf(fontSize.value * 0.3f, 13f).sp, fontWeight = FontWeight.Light, color = Color.White)
 
     val time: @Composable () -> Unit = {
         Text(hours + sep + minutes + if (style.seconds) "$sep$seconds" else "", style = textStyle)
@@ -89,14 +82,32 @@ fun Clock(style: ClockStyle, modifier: Modifier = Modifier) {
         }
     }
     when (style.date) {
-        ClockDate.BESIDE -> Row(modifier, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-            Text(dateText!!, style = small.copy(fontSize = 18.sp))
+        ClockDate.LEFT -> Row(modifier, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+            Text(dateText!!, style = small)
             timeWithAmPm()
+        }
+        ClockDate.RIGHT -> Row(modifier, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+            timeWithAmPm()
+            Text(dateText!!, style = small)
         }
         ClockDate.BELOW -> Column(modifier, horizontalAlignment = Alignment.End) {
             timeWithAmPm()
-            Text(dateText!!, style = small.copy(fontSize = 16.sp))
+            Text(dateText!!, style = small)
         }
         ClockDate.NONE -> Column(modifier, horizontalAlignment = Alignment.End) { timeWithAmPm() }
     }
+}
+
+/** Clock size in sp; the weather temperature follows it too. */
+fun ClockSize.fontSize() = when (this) {
+    ClockSize.SMALL -> 30.sp
+    ClockSize.MEDIUM -> 54.sp
+    ClockSize.LARGE -> 68.sp
+}
+
+fun ClockWeight.fontWeight() = when (this) {
+    ClockWeight.THIN -> FontWeight.Thin
+    ClockWeight.LIGHT -> FontWeight.Light
+    ClockWeight.REGULAR -> FontWeight.Normal
+    ClockWeight.BOLD -> FontWeight.Bold
 }

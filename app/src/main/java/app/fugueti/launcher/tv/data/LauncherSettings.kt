@@ -19,14 +19,15 @@ enum class ClockLayout {
 
 enum class ClockWeight { THIN, LIGHT, REGULAR, BOLD }
 enum class ClockSize { SMALL, MEDIUM, LARGE }
-enum class ClockDate { NONE, BELOW, BESIDE }
+/** LEFT was stored as BESIDE before 0.0.3 (read back as LEFT in LauncherPrefs). */
+enum class ClockDate { NONE, BELOW, LEFT, RIGHT }
 enum class ClockFormat { SYSTEM, H24, H12 }
 enum class ClockSeparator { COLON, SPACE, DOT }
 
 /** Clock appearance (Fugueti → Clock & Weather → Clock layout). */
 data class ClockStyle(
-    val weight: ClockWeight = ClockWeight.THIN,
-    val size: ClockSize = ClockSize.MEDIUM,
+    val weight: ClockWeight = ClockWeight.REGULAR,
+    val size: ClockSize = ClockSize.SMALL,
     val date: ClockDate = ClockDate.NONE,
     val format: ClockFormat = ClockFormat.SYSTEM,
     val seconds: Boolean = false,
@@ -97,6 +98,6 @@ data class LauncherSettings(
     val weatherImperial: Boolean = false,
     /** City or "lat, lon". Empty = approximate location from the IP address. */
     val weatherCity: String = "",
-    val clockLayout: ClockLayout = ClockLayout.ALTERNATING,
+    val clockLayout: ClockLayout = ClockLayout.BESIDE,
     val clockStyle: ClockStyle = ClockStyle(),
 )

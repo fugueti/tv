@@ -24,8 +24,8 @@ android {
         minSdk = 24
         targetSdk = 36
         // versionCode = major * 1_000_000 + minor * 10_000 + patch * 100 (same scheme as Fugueti)
-        versionCode = 200
-        versionName = "0.0.2"
+        versionCode = 300
+        versionName = "0.0.3"
     }
 
     signingConfigs {

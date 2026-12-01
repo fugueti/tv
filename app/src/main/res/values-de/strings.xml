@@ -55,7 +55,8 @@
     <string name="clock_date">Datum</string>
     <string name="clock_date_none">Aus</string>
     <string name="clock_date_below">Unter der Uhr</string>
-    <string name="clock_date_beside">Neben der Uhr</string>
+    <string name="clock_date_left">Links von der Uhr</string>
+    <string name="clock_date_right">Rechts von der Uhr</string>
     <string name="clock_format">Format</string>
     <string name="clock_format_system">Systemeinstellung</string>
     <string name="clock_format_24">24 Stunden</string>

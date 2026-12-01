@@ -56,6 +56,7 @@ import androidx.tv.material3.ListItem
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Switch
 import androidx.tv.material3.Text
+import app.fugueti.launcher.tv.ui.theme.FuguetiFont
 import app.fugueti.launcher.tv.R
 import app.fugueti.launcher.tv.data.WallpaperBase
 import app.fugueti.launcher.tv.data.WallpaperColors
@@ -409,7 +410,8 @@ private fun LazyListScope.clockStyleItems(style: ClockStyle, onChange: (ClockSty
         SettingRow(R.string.clock_date, stringResource(when (style.date) {
             ClockDate.NONE -> R.string.clock_date_none
             ClockDate.BELOW -> R.string.clock_date_below
-            ClockDate.BESIDE -> R.string.clock_date_beside
+            ClockDate.LEFT -> R.string.clock_date_left
+            ClockDate.RIGHT -> R.string.clock_date_right
         })) { onChange(style.copy(date = style.date.next())) }
     }
     item {
@@ -475,7 +477,7 @@ private fun CityEditor(initial: String, onSave: (String) -> Unit, onDone: () -> 
             value = text,
             onValueChange = { text = it },
             singleLine = true,
-            textStyle = TextStyle(color = Color.White, fontSize = 20.sp),
+            textStyle = TextStyle(fontFamily = FuguetiFont, color = Color.White, fontSize = 20.sp),
             cursorBrush = SolidColor(Color.White),
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
             keyboardActions = KeyboardActions(onDone = {

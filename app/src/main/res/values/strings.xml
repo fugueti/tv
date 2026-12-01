@@ -61,7 +61,8 @@
     <string name="clock_date">Date</string>
     <string name="clock_date_none">Off</string>
     <string name="clock_date_below">Below the clock</string>
-    <string name="clock_date_beside">Beside the clock</string>
+    <string name="clock_date_left">Left of the clock</string>
+    <string name="clock_date_right">Right of the clock</string>
     <string name="clock_format">Format</string>
     <string name="clock_format_system">System setting</string>
     <string name="clock_format_24">24-hour</string>

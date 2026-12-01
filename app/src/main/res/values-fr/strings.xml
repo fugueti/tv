@@ -55,7 +55,8 @@
     <string name="clock_date">Date</string>
     <string name="clock_date_none">Désactivée</string>
     <string name="clock_date_below">Sous l\'horloge</string>
-    <string name="clock_date_beside">À côté de l\'horloge</string>
+    <string name="clock_date_left">À gauche de l\'horloge</string>
+    <string name="clock_date_right">À droite de l\'horloge</string>
     <string name="clock_format">Format</string>
     <string name="clock_format_system">Réglage du système</string>
     <string name="clock_format_24">24 heures</string>

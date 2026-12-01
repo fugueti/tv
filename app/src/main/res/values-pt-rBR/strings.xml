@@ -60,7 +60,8 @@
     <string name="clock_date">Data</string>
     <string name="clock_date_none">Desligada</string>
     <string name="clock_date_below">Abaixo do relógio</string>
-    <string name="clock_date_beside">Ao lado do relógio</string>
+    <string name="clock_date_left">À esquerda do relógio</string>
+    <string name="clock_date_right">À direita do relógio</string>
     <string name="clock_format">Formato</string>
     <string name="clock_format_system">Configuração do sistema</string>
     <string name="clock_format_24">24 horas</string>

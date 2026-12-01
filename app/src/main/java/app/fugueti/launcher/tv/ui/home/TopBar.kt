@@ -58,8 +58,11 @@ import androidx.tv.material3.Surface
 import androidx.tv.material3.Text
 import androidx.compose.foundation.layout.offset
 import androidx.compose.ui.zIndex
+import androidx.compose.ui.draw.alpha
+import androidx.compose.animation.core.animateFloatAsState
 import app.fugueti.launcher.tv.R
 import app.fugueti.launcher.tv.data.Weather
+import app.fugueti.launcher.tv.ui.components.fontWeight
 import app.fugueti.launcher.tv.ui.components.Clock
 
 /** Search on the left; Inputs, Sleep, Fugueti and Settings, clock and weather on the right. */
@@ -77,6 +80,8 @@ fun TopBar(
     updateBadge: Boolean = false,
     /** How far the clock and weather hang below the bar (can be negative). */
     onOverflow: (Dp) -> Unit = {},
+    /** The grid has scrolled: the weather hanging below the bar fades out so tiles never pass over it. */
+    scrolled: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
     Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
@@ -121,7 +126,8 @@ fun TopBar(
         Box(Modifier.height(LabelClearance).wrapContentHeight(Alignment.Top, unbounded = true)) {
             ClockWeather(
                 clockLayout, clockStyle, weather,
-                Modifier.onSizeChanged { onOverflow(with(density) { it.height.toDp() } - LabelClearance) },
+                weatherAlpha = animateFloatAsState(if (scrolled) 0f else 1f, label = "weatherAlpha").value,
+                modifier = Modifier.onSizeChanged { onOverflow(with(density) { it.height.toDp() } - LabelClearance) },
             )
         }
     }
@@ -191,38 +197,47 @@ private val LabelClearance = 88.dp
  * moves the icons or the clock.
  */
 @Composable
-fun ClockWeather(layout: ClockLayout, clockStyle: ClockStyle, weather: Weather?, modifier: Modifier = Modifier) {
+fun ClockWeather(
+    layout: ClockLayout,
+    clockStyle: ClockStyle,
+    weather: Weather?,
+    modifier: Modifier = Modifier,
+    weatherAlpha: Float = 1f,
+) {
     if (layout == ClockLayout.BESIDE) {
         Row(
             modifier.heightIn(min = IconRowHeight),
-            verticalAlignment = Alignment.CenterVertically,
+            verticalAlignment = Alignment.Top,
             horizontalArrangement = Arrangement.spacedBy(16.dp),
         ) {
-            if (weather != null) TemperatureWithIcon(weather)
-            Clock(clockStyle)
+            // Weather stays centered on the icon row even when the date below makes the clock taller.
+            if (weather != null) Box(Modifier.height(IconRowHeight), contentAlignment = Alignment.Center) {
+                TemperatureWithIcon(weather, clockStyle)
+            }
+            Box(Modifier.heightIn(min = IconRowHeight), contentAlignment = Alignment.CenterEnd) { Clock(clockStyle) }
         }
         return
     }
     Column(modifier, horizontalAlignment = Alignment.End) {
         Box(Modifier.heightIn(min = IconRowHeight), contentAlignment = Alignment.CenterEnd) { Clock(clockStyle) }
         Spacer(Modifier.height(LabelClearance - IconRowHeight))
-        if (weather != null) Box(Modifier.width(0.dp).wrapContentWidth(Alignment.End, unbounded = true)) {
+        if (weather != null) Box(Modifier.alpha(weatherAlpha).width(0.dp).wrapContentWidth(Alignment.End, unbounded = true)) {
             when (layout) {
-                ClockLayout.ALTERNATING -> AlternatingWeather(weather)
+                ClockLayout.ALTERNATING -> AlternatingWeather(weather, clockStyle)
                 ClockLayout.LINE -> Text(
                     "${weather.temperature}${unit(weather)} · ${stringResource(weather.description)} · " +
                         "${weather.minTemperature}–${weather.maxTemperature}°",
                     fontSize = 18.sp, fontWeight = FontWeight.Light, color = Color.White, maxLines = 1,
                 )
                 ClockLayout.BLOCK -> Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                    TemperatureWithIcon(weather)
+                    TemperatureWithIcon(weather, clockStyle)
                     Box(Modifier.width(1.dp).height(40.dp).background(Color.White.copy(alpha = 0.4f)))
                     Column {
                         DetailText(stringResource(weather.description) + " · ${weather.minTemperature}–${weather.maxTemperature}°")
                         DetailText(stringResource(R.string.weather_humidity, weather.humidity) + " · " + windText(weather))
                     }
                 }
-                ClockLayout.MINIMAL -> TemperatureWithIcon(weather)
+                ClockLayout.MINIMAL -> TemperatureWithIcon(weather, clockStyle)
                 ClockLayout.BESIDE -> Unit
             }
         }
@@ -232,9 +247,11 @@ fun ClockWeather(layout: ClockLayout, clockStyle: ClockStyle, weather: Weather?,
 private fun unit(weather: Weather) = if (weather.imperial) "°F" else "°C"
 
 @Composable
-private fun TemperatureWithIcon(weather: Weather) {
+private fun TemperatureWithIcon(weather: Weather, style: ClockStyle) {
+    // Same weight as the clock (Clock style); fixed size, matching the Small clock.
+    val size = 30.sp
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text("${weather.temperature}${unit(weather)}", fontSize = 30.sp, fontWeight = FontWeight.Thin, color = Color.White)
+        Text("${weather.temperature}${unit(weather)}", fontSize = size, fontWeight = style.weight.fontWeight(), color = Color.White)
         Image(painterResource(weather.icon), contentDescription = stringResource(weather.description), modifier = Modifier.size(40.dp))
     }
 }
@@ -255,7 +272,7 @@ private fun windText(weather: Weather): String {
 
 /** Alternates every 10 s (like the old widget): temperature with icon, and details. */
 @Composable
-private fun AlternatingWeather(weather: Weather) {
+private fun AlternatingWeather(weather: Weather, clockStyle: ClockStyle) {
     val pages = 2
     var page by remember { mutableIntStateOf(0) }
     LaunchedEffect(pages) {
@@ -264,6 +281,8 @@ private fun AlternatingWeather(weather: Weather) {
             page = (page + 1) % pages
         }
     }
+    // Fixed height (both pages) so the grid does not jump.
+    val height = 64.dp
     // Pages are right-aligned during the fade too (Crossfade pins them to the left, which made the
     // narrower page jump to the right once the transition ended).
     AnimatedContent(
@@ -271,11 +290,11 @@ private fun AlternatingWeather(weather: Weather) {
         transitionSpec = { fadeIn(tween(500)) togetherWith fadeOut(tween(500)) using SizeTransform(clip = false) },
         contentAlignment = Alignment.TopEnd,
         label = "weather",
-        modifier = Modifier.height(64.dp),
+        modifier = Modifier.height(height),
     ) { p ->
-        Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.Top, modifier = Modifier.height(64.dp)) {
+        Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.Top, modifier = Modifier.height(height)) {
             if (p == 0) {
-                TemperatureWithIcon(weather)
+                TemperatureWithIcon(weather, clockStyle)
             } else {
                 DetailText(
                     stringResource(R.string.weather_pressure, weather.pressure) + "  " +

@@ -66,6 +66,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           cd app/build/outputs/apk/release
+          # Version-free copy for the fugueti.app/tv/apk short link (releases/latest/download/FuguetiTV.apk),
+          # so the website does not change with every release. The updater only looks at *.release.apk.
+          cp FuguetiTV-*.release.apk FuguetiTV.apk
           sha256sum *.apk > SHA256SUMS.txt
           gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
             --title "Fugueti TV ${TAG#v}" --generate-notes \

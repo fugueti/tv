@@ -19,6 +19,7 @@ import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -129,6 +130,7 @@ fun HomeScreen(
     BackHandler(enabled = state.movingRow != null) { viewModel.endRowMove(save = false) }
 
     var clockOverflow by remember { mutableStateOf(0.dp) }
+    val gridScrolled by remember { derivedStateOf { gridState.firstVisibleItemIndex > 0 || gridState.firstVisibleItemScrollOffset > 0 } }
     val update by Updates.available.collectAsStateWithLifecycle()
     Box(Modifier.fillMaxSize()) {
         Wallpaper(state.settings, viewModel.prefs.customWallpaperFile, focusedColor)
@@ -148,6 +150,7 @@ fun HomeScreen(
                 },
                 updateBadge = update != null,
                 onOverflow = { clockOverflow = it },
+                scrolled = gridScrolled,
                 modifier = Modifier.padding(start = SafeHorizontal, end = SafeHorizontal, top = 24.dp),
             )
 
@@ -188,7 +191,6 @@ fun HomeScreen(
                         onCloseMenu = { menuFor = null },
                         onFocused = { focusedApp = app },
                         menuActions = listOf(
-                            MenuAction(R.string.menu_open, R.drawable.ic_menu_open) { onLaunch(app) },
                             MenuAction(R.string.menu_move, R.drawable.ic_menu_move) { viewModel.startMove(app.packageName) },
                             MenuAction(R.string.menu_hide, R.drawable.ic_menu_hide) { viewModel.setVisible(app, false) },
                             MenuAction(R.string.menu_info, R.drawable.ic_menu_info) { system.openAppInfo(app.packageName) },

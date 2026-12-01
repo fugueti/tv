@@ -46,7 +46,7 @@ class LauncherPrefs(context: Context) {
             clockStyle = ClockStyle(
                 weight = enumOr(p[CLOCK_WEIGHT], defaults.clockStyle.weight),
                 size = enumOr(p[CLOCK_SIZE], defaults.clockStyle.size),
-                date = enumOr(p[CLOCK_DATE], defaults.clockStyle.date),
+                date = enumOr(p[CLOCK_DATE]?.let { if (it == "BESIDE") "LEFT" else it }, defaults.clockStyle.date),
                 format = enumOr(p[CLOCK_FORMAT], defaults.clockStyle.format),
                 seconds = p[CLOCK_SECONDS] ?: defaults.clockStyle.seconds,
                 separator = enumOr(p[CLOCK_SEPARATOR], defaults.clockStyle.separator),
