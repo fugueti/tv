@@ -8,7 +8,7 @@
 
     <string name="search_hint">Search movies, TV, and more</string>
     <string name="home_inputs">Inputs</string>
-    <string name="home_sleep">Sleep</string>
+    <string name="home_sleep">Timer</string>
     <string name="home_settings">Settings</string>
     <string name="home_fugueti">Fugueti</string>
     <string name="tile_add_app">Show apps</string>
@@ -21,30 +21,38 @@
     <string name="menu_uninstall">Uninstall</string>
 
     <string name="settings_apps">Apps</string>
-    <string name="settings_apps_desc">Show and hide</string>
+    <string name="settings_apps_desc">App style, show and hide</string>
     <string name="settings_apps_visible">Shown on home</string>
     <string name="settings_apps_hidden">Hidden</string>
     <string name="settings_wallpaper">Wallpaper</string>
     <string name="settings_weather">Clock &amp; Weather</string>
     <string name="settings_about">About</string>
 
-    <string name="wallpaper_picture">Illustration</string>
-    <string name="wallpaper_picture_desc">The Fugueti night picture</string>
+    <string name="wallpaper_live" translatable="false">I See Stars Live</string>
+    <string name="wallpaper_picture" translatable="false">I See Stars</string>
+    <string name="wallpaper_live_desc">Sky follows the time of day</string>
+    <string name="wallpaper_picture_desc">Still picture</string>
     <string name="wallpaper_solid">Solid</string>
     <string name="wallpaper_solid_desc">Pick a flat color</string>
     <string name="wallpaper_custom">Custom</string>
     <string name="wallpaper_custom_desc">Choose an image from storage</string>
-    <string name="wallpaper_dynamic">Dynamic</string>
-    <string name="wallpaper_dynamic_desc">Tint follows the focused app</string>
     <string name="wallpaper_no_picker">No file picker on this TV</string>
     <string name="wallpaper_failed">Could not read that image</string>
+    <string name="color_midnight">Midnight</string>
+    <string name="color_indigo">Indigo</string>
+    <string name="color_plum">Plum</string>
+    <string name="color_rust">Rust</string>
+    <string name="color_cocoa">Cocoa</string>
+    <string name="color_olive">Olive</string>
+    <string name="color_teal">Teal</string>
+    <string name="color_slate">Slate</string>
+    <string name="wallpaper_hex">Hex color</string>
     <string name="color_night">Night</string>
     <string name="color_black">Black</string>
     <string name="color_charcoal">Charcoal</string>
     <string name="color_pine">Pine</string>
     <string name="color_wine">Wine</string>
     <string name="color_ocean">Ocean</string>
-    <string name="color_blue">Blue</string>
     <string name="color_sand">Sand</string>
 
     <string name="weather_show">Show weather</string>
@@ -67,24 +75,19 @@
     <string name="clock_format_system">System setting</string>
     <string name="clock_format_24">24-hour</string>
     <string name="clock_format_12">12-hour (AM/PM)</string>
-    <string name="clock_seconds">Show seconds</string>
     <string name="clock_separator">Separator</string>
     <string name="clock_separator_colon">Colon (14:58)</string>
     <string name="clock_separator_space">Space (14 58)</string>
     <string name="clock_separator_dot">Dot (14·58)</string>
     <string name="clock_layout">Weather layout</string>
-    <string name="clock_layout_alternating">Alternating</string>
-    <string name="clock_layout_alternating_desc">Temperature and details take turns every 10 s</string>
     <string name="clock_layout_line">Single line</string>
     <string name="clock_layout_line_desc">Temperature, conditions and low–high under the clock</string>
     <string name="clock_layout_beside">Beside the clock</string>
     <string name="clock_layout_beside_desc">Icon and temperature left of the clock</string>
     <string name="clock_layout_block">Full block</string>
-    <string name="clock_layout_block_desc">Temperature with details next to it, always visible</string>
+    <string name="clock_layout_block_desc">Temperature beside the clock, details below it</string>
     <string name="clock_layout_minimal">Minimal</string>
     <string name="clock_layout_minimal_desc">Only icon and temperature</string>
-    <string name="weather_imperial" translatable="false">Fahrenheit</string>
-    <string name="weather_imperial_desc">Use °F instead of °C</string>
     <string name="weather_city">Location</string>
     <string name="weather_city_auto">Automatic (approximate, by IP address)</string>
     <string name="weather_city_hint">City name or “lat, lon”. Empty = automatic</string>
@@ -102,6 +105,7 @@
     <string name="about_github" translatable="false">GitHub</string>
     <string name="about_developer" translatable="false">Victor Walter</string>
     <string name="about_developer_role">Development</string>
+    <string name="wallpaper_credit" translatable="false">“I See Stars” by haven1 · Fedora 30 Supplemental Wallpapers · CC0 1.0</string>
     <string name="about_donate">Donate</string>
     <string name="about_donate_hint">Scan the QR code with your wallet.</string>
     <string name="about_scan_link">Scan to open on your phone</string>
@@ -112,6 +116,7 @@
     <string name="update_install">Install update %1$s</string>
     <string name="update_failed">Could not check for updates</string>
     <string name="update_available">Update available</string>
+    <string name="update_short">Update</string>
 
     <string name="row_watch_next">Continue watching</string>
     <string name="rows_permission_title">Show app channels and Continue watching</string>
@@ -119,15 +124,14 @@
     <string name="rows_permission_denied">Permission denied. Enable it in the app info.</string>
     <string name="menu_move_row">Move row</string>
     <string name="menu_remove_row">Remove row</string>
-    <string name="settings_rows">Rows</string>
+    <string name="settings_rows">Suggestions</string>
     <string name="settings_rows_desc">App channels and Continue watching</string>
-    <string name="settings_rows_empty">No channel rows yet</string>
+    <string name="settings_rows_empty">No suggestions yet</string>
     <string name="row_shown">Shown</string>
     <string name="row_removed">Removed</string>
     <string name="row_move_hint">▲ ▼ move row · OK save · Back cancel</string>
     <string name="weather_humidity">hum. %1$d%%</string>
     <string name="weather_wind">wind %1$s %2$s</string>
-    <string name="weather_pressure" translatable="false">%1$d hPa</string>
     <string name="weather_wind_ms" translatable="false">%1$.1f m/s</string>
     <string name="weather_wind_mph" translatable="false">%1$.0f mph</string>
     <string-array name="compass"><item>N</item><item>NE</item><item>E</item><item>SE</item><item>S</item><item>SW</item><item>W</item><item>NW</item></string-array>
@@ -137,5 +141,49 @@
     <string name="wind_unit_ms" translatable="false">m/s</string>
     <string name="wind_unit_mph" translatable="false">mph</string>
     <string name="weather_wind_kmh" translatable="false">%1$.0f km/h</string>
-    <string name="row_promo_hidden">Promotional · hidden by default</string>
+    <string name="settings_weather_desc">Clock layout, weather and location</string>
+    <string name="settings_wallpaper_desc">Solid color, illustration or your own image</string>
+    <string name="rows_show">Show suggestions</string>
+    <string name="weather_temp_unit">Temperature unit</string>
+    <string name="temp_unit_celsius" translatable="false">Celsius (°C)</string>
+    <string name="temp_unit_fahrenheit" translatable="false">Fahrenheit (°F)</string>
+    <string name="search_short">Search</string>
+    <string name="profile_choose">Choose account</string>
+    <string name="app_style">App style</string>
+    <string name="app_style_banner">Banners</string>
+    <string name="app_style_round">Round icons</string>
+    <string name="reset_default">Reset to default</string>
+    <string name="reset_all_desc">Every Fugueti setting</string>
+    <string name="reset_all_confirm">Apps shown and their order, app style, suggestions, wallpaper (your image is deleted), clock and weather and the linked account go back to how they were at install. Installed apps are not affected.</string>
+    <string name="reset_cancel">Cancel</string>
+    <string name="reset_confirm">Reset everything</string>
+    <string name="featured_resume">Resume</string>
+    <string name="featured_dismiss">Dismiss</string>
+    <string name="rows_first">Rows above apps</string>
+    <string name="rows_first_desc">Shows the rows first and the apps below them</string>
+    <string name="featured_title">Spotlight</string>
+    <string name="featured_show">Show spotlight</string>
+    <string name="featured_show_desc">Up to 3 movies and series from the enabled rows, refreshed daily</string>
+    <string name="featured_restore">Restore dismissed</string>
+    <string name="featured_restored">Dismissed titles are back</string>
+    <plurals name="featured_restore_desc">
+        <item quantity="one">%d hidden title</item>
+        <item quantity="other">%d hidden titles</item>
+    </plurals>
+    <string name="state_on">On</string>
+    <string name="state_off">Off</string>
+    <string name="rows_visible">Show rows</string>
+    <string name="rows_visible_desc">Turn off to keep only the Spotlight</string>
+    <string name="suggestions_reset">Reset suggestions</string>
+    <string name="suggestions_reset_desc">Spotlight, rows and sources back to default</string>
+    <string name="suggestions_reset_done">Suggestions reset</string>
+    <string name="rows_title">Rows</string>
+    <string name="rows_above_apps">Above apps</string>
+    <string name="rows_below_apps">Below apps</string>
+    <string name="sources_ads_note">Some sources may include ads. Fugueti TV adds none and lets you keep or hide each one.</string>
+    <string name="sources_title">Sources</string>
+    <plurals name="sources_status">
+        <item quantity="one">%1$d of %2$d shown</item>
+        <item quantity="other">%1$d of %2$d shown</item>
+    </plurals>
 </resources>

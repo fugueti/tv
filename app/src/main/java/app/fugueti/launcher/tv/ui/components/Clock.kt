@@ -1,6 +1,18 @@
 package app.fugueti.launcher.tv.ui.components
 
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import android.text.format.DateFormat
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
+import java.util.TimeZone
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -36,14 +48,8 @@ import java.util.Locale
 @Composable
 fun Clock(style: ClockStyle, modifier: Modifier = Modifier) {
     val context = LocalContext.current
-    val step = if (style.seconds) 1_000L else 60_000L
-    var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
-    LaunchedEffect(step) {
-        while (true) {
-            now = System.currentTimeMillis()
-            delay(step - now % step)
-        }
-    }
+    // Minutes only: a seconds option redrew the top bar every second (removed for slow TVs).
+    val (now, zone) = rememberWallClock(60_000L)
     val is24 = when (style.format) {
         ClockFormat.SYSTEM -> DateFormat.is24HourFormat(context)
         ClockFormat.H24 -> true
@@ -57,23 +63,23 @@ fun Clock(style: ClockStyle, modifier: Modifier = Modifier) {
     }
     val hourPattern = if (is24) "HH" else "h"
     val date = Date(now)
-    val hours = remember(hourPattern, locale) { SimpleDateFormat(hourPattern, locale) }.format(date)
-    val minutes = remember(locale) { SimpleDateFormat("mm", locale) }.format(date)
-    val seconds = remember(locale) { SimpleDateFormat("ss", locale) }.format(date)
-    val amPm = if (is24) null else remember(locale) { SimpleDateFormat("a", locale) }.format(date)
-    val dateText = if (style.date == ClockDate.NONE) null else remember(locale) {
+    // Formatters capture the time zone when created: rebuilt when it changes.
+    val hours = remember(hourPattern, locale, zone) { SimpleDateFormat(hourPattern, locale) }.format(date)
+    val minutes = remember(locale, zone) { SimpleDateFormat("mm", locale) }.format(date)
+    val amPm = if (is24) null else remember(locale, zone) { SimpleDateFormat("a", locale) }.format(date)
+    val dateText = if (style.date == ClockDate.NONE) null else remember(locale, zone) {
         SimpleDateFormat(DateFormat.getBestDateTimePattern(locale, "EEEMMMd"), locale)
     }.format(date)
 
     val fontSize = style.size.fontSize()
     val weight = style.weight.fontWeight()
     // Tight line height: the clock is centered on the icon row, the font's default leading is too tall.
-    val textStyle = TextStyle(fontFamily = FuguetiFont, fontSize = fontSize, fontWeight = weight, color = Color.White, lineHeight = fontSize * 1.05f)
+    val textStyle = TextStyle(fontFamily = FuguetiFont, fontSize = fontSize, fontWeight = weight, color = ClockColor, lineHeight = fontSize * 1.05f)
     // Date and AM/PM scale with the time, but never below the weather detail text (13 sp).
-    val small = TextStyle(fontFamily = FuguetiFont, fontSize = maxOf(fontSize.value * 0.3f, 13f).sp, fontWeight = FontWeight.Light, color = Color.White)
+    val small = TextStyle(fontFamily = FuguetiFont, fontSize = maxOf(fontSize.value * 0.3f, 13f).sp, fontWeight = FontWeight.Light, color = ClockColor)
 
     val time: @Composable () -> Unit = {
-        Text(hours + sep + minutes + if (style.seconds) "$sep$seconds" else "", style = textStyle)
+        Text(hours + sep + minutes, style = textStyle)
     }
     val timeWithAmPm: @Composable () -> Unit = {
         Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -98,9 +104,55 @@ fun Clock(style: ClockStyle, modifier: Modifier = Modifier) {
     }
 }
 
+/**
+ * Current time (ms) and time zone id, updated on every [step] boundary.
+ *
+ * `delay` counts uptime, which stops while the TV is in standby (TCL/Realtek TVs suspend to RAM and
+ * keep the launcher alive): on wake-up the clock would show the time it went to sleep until the
+ * pending delay ran out. So the time is also re-read, and the loop restarted, whenever the screen
+ * comes back (Activity started, SCREEN_ON) or the system clock or time zone changes.
+ */
+@Composable
+private fun rememberWallClock(step: Long): Pair<Long, String> {
+    val context = LocalContext.current
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    var zone by remember { mutableStateOf(TimeZone.getDefault().id) }
+    var wakeups by remember { mutableIntStateOf(0) }
+    DisposableEffect(context) {
+        val receiver = object : BroadcastReceiver() {
+            override fun onReceive(c: Context, intent: Intent) {
+                if (intent.action == Intent.ACTION_TIMEZONE_CHANGED) TimeZone.setDefault(null)
+                zone = TimeZone.getDefault().id
+                wakeups++
+            }
+        }
+        val filter = IntentFilter().apply {
+            addAction(Intent.ACTION_SCREEN_ON)
+            addAction(Intent.ACTION_TIME_CHANGED)
+            addAction(Intent.ACTION_TIMEZONE_CHANGED)
+        }
+        // System broadcasts: they reach a non-exported receiver.
+        ContextCompat.registerReceiver(context, receiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
+        onDispose { context.unregisterReceiver(receiver) }
+    }
+    LaunchedEffect(step, wakeups, lifecycle) {
+        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            while (true) {
+                now = System.currentTimeMillis()
+                delay(step - now % step)
+            }
+        }
+    }
+    return now to zone
+}
+
+/** Clock, date and weather share one color: soft white, like Google TV's clock. */
+val ClockColor = Color.White.copy(alpha = 0.9f)
+
 /** Clock size in sp; the weather temperature follows it too. */
 fun ClockSize.fontSize() = when (this) {
-    ClockSize.SMALL -> 30.sp
+    ClockSize.SMALL -> 22.sp
     ClockSize.MEDIUM -> 54.sp
     ClockSize.LARGE -> 68.sp
 }

@@ -15,6 +15,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.merge
@@ -44,7 +45,7 @@ data class TvRow(
  * Requires READ_TV_LISTINGS (a runtime permission); without it the provider only returns this
  * app's own data, i.e. nothing.
  */
-class ChannelRepository(context: Context, private val watchNextTitle: String) {
+class ChannelRepository(context: Context, private val watchNextTitle: String, private val maxPerRow: Int = 30) {
     private val context = context.applicationContext
     private val resolver = this.context.contentResolver
     private val pm = this.context.packageManager
@@ -55,10 +56,13 @@ class ChannelRepository(context: Context, private val watchNextTitle: String) {
     /** Re-emits when the provider changes (apps update their channels) or when [refresh] emits. */
     @OptIn(FlowPreview::class)
     fun rows(refresh: Flow<Unit>): Flow<List<TvRow>> =
-        merge(refresh, providerChanges().debounce(800))
+        // Apps rewrite their channels in bursts (YouTube, partner customizers): 2 s debounce. Every
+        // onResume also refreshes; distinctUntilChanged keeps identical reads from recomposing home.
+        merge(refresh, providerChanges().debounce(2_000))
             .onStart { emit(Unit) }
             .conflate()
             .map { if (hasPermission()) runCatching { query() }.getOrElse { Log.w(TAG, "Falha lendo canais", it); emptyList() } else emptyList() }
+            .distinctUntilChanged()
             .flowOn(Dispatchers.IO)
 
     private fun providerChanges(): Flow<Unit> = callbackFlow {
@@ -98,7 +102,7 @@ class ChannelRepository(context: Context, private val watchNextTitle: String) {
         }
         val items = programs.sortedByDescending { it.first }.map { it.second }
             .distinctBy { it.packageName to it.title }
-            .take(MAX_PER_ROW)
+            .take(maxPerRow)
         return if (items.isEmpty()) null else TvRow(WATCH_NEXT_KEY, watchNextTitle, null, items)
     }
 
@@ -110,8 +114,9 @@ class ChannelRepository(context: Context, private val watchNextTitle: String) {
                 if (debuggable && c.string("type") == "TYPE_PREVIEW") {
                     Log.d(TAG, "CHANNEL ${c.long("_id")} [${c.string("package_name")}] \"${c.string("display_name")}\" browsable=${c.int("browsable", -1)}")
                 }
-                // Only app channels (tuner channels number in the hundreds) that the user/app left browsable.
-                if (c.string("type") != "TYPE_PREVIEW" || c.int("browsable", 0) != 1) continue
+                // Only app channels (tuner channels number in the hundreds). Not-yet-approved ones
+                // (browsable=0, e.g. on a fresh Google TV) count too: the user picks in Sources.
+                if (c.string("type") != "TYPE_PREVIEW") continue
                 val pkg = c.string("package_name") ?: continue
                 channels += Channel(c.long("_id"), pkg, c.string("display_name").orEmpty())
             }
@@ -127,7 +132,7 @@ class ChannelRepository(context: Context, private val watchNextTitle: String) {
             }
         }
         return channels.mapNotNull { ch ->
-            val programs = byChannel[ch.id].orEmpty().sortedByDescending { it.first }.map { it.second }.take(MAX_PER_ROW)
+            val programs = byChannel[ch.id].orEmpty().sortedByDescending { it.first }.map { it.second }.take(maxPerRow)
             if (programs.isEmpty()) return@mapNotNull null
             val app = appLabel(ch.pkg)
             TvRow(
@@ -179,7 +184,6 @@ class ChannelRepository(context: Context, private val watchNextTitle: String) {
         /** Not a public SDK constant (TvContract), but a regular runtime permission. */
         const val PERMISSION = "android.permission.READ_TV_LISTINGS"
         private const val TAG = "ChannelRepository"
-        private const val MAX_PER_ROW = 30
         private val BASE: Uri = Uri.parse("content://android.media.tv")
         private val CHANNELS: Uri = Uri.parse("content://android.media.tv/channel")
         private val PREVIEW_PROGRAMS: Uri = Uri.parse("content://android.media.tv/preview_program")

@@ -34,6 +34,7 @@ import androidx.compose.ui.layout.layout
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
@@ -85,8 +86,8 @@ fun ChannelRow(
     Column(Modifier.bringIntoViewRequester(bringIntoView), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Text(
             text = row.title,
-            fontSize = 17.sp,
-            color = if (moving) MaterialTheme.colorScheme.primary else Color.White,
+            fontSize = 15.sp,
+            color = if (moving) MaterialTheme.colorScheme.primary else Color.White.copy(alpha = 0.72f),
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
@@ -128,10 +129,15 @@ private fun ProgramCard(
 ) {
     val focus = remember { FocusRequester() }
     val width = (CardHeight * program.aspectRatio).coerceIn(72.dp, 240.dp)
-    var bounds by remember { mutableStateOf(Rect.Zero) }
+    // Plain holder (not state): written on every layout pass while scrolling, read only when the menu opens.
+    val coords = remember { arrayOfNulls<LayoutCoordinates>(1) }
+    // The title shows only when there is no poster (missing or failed). While it loads the card is
+    // blank: a successful load then changes no state, so the first pass over a row (dozens of
+    // posters arriving) causes no recomposition. The card's own color is the background.
+    var failed by remember(program.imageUri) { mutableStateOf(program.imageUri.isNullOrBlank()) }
     val poster: @Composable () -> Unit = {
-            Box(Modifier.fillMaxSize().background(Color(0xFF1F2A36))) {
-                Text(
+            Box(Modifier.fillMaxSize()) {
+                if (failed) Text(
                     text = program.title,
                     fontSize = 12.sp,
                     color = Color.White,
@@ -145,6 +151,7 @@ private fun ProgramCard(
                         model = program.imageUri,
                         contentDescription = program.title,
                         contentScale = ContentScale.Crop,
+                        onError = { failed = true },
                         modifier = Modifier.fillMaxSize(),
                     )
                 }
@@ -158,7 +165,7 @@ private fun ProgramCard(
                 .width(width)
                 .height(CardHeight)
                 .focusRequester(focus)
-                .onGloballyPositioned { bounds = it.boundsInWindow() }
+                .onGloballyPositioned { coords[0] = it }
                 .onPreviewKeyEvent { event ->
                     if (!rowMoving) return@onPreviewKeyEvent false
                     val down = event.type == KeyEventType.KeyDown
@@ -181,15 +188,15 @@ private fun ProgramCard(
                     shape = CardShape,
                 ),
             ),
-            colors = CardDefaults.colors(containerColor = Color(0xFF1F2A36), focusedContainerColor = Color(0xFF1F2A36)),
+            colors = CardDefaults.colors(containerColor = Color(0xFF1C2E3E), focusedContainerColor = Color(0xFF1C2E3E)),
         ) {
             poster()
         }
         if (menuOpen) {
             AppMenu(
-                actions = menuActions(),
+                actions = remember { menuActions() },
                 title = program.title,
-                anchor = bounds,
+                anchor = remember { coords[0]?.takeIf { it.isAttached }?.boundsInWindow() ?: Rect.Zero },
                 anchorShape = CardShape,
                 onDismiss = {
                     onCloseMenu()

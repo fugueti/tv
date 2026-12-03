@@ -5,7 +5,7 @@ import androidx.lifecycle.ViewModelProvider.AndroidViewModelFactory.Companion.AP
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
-import app.fugueti.launcher.tv.R
+import app.fugueti.launcher.tv.FuguetiApp
 import app.fugueti.launcher.tv.data.AppRepository
 import app.fugueti.launcher.tv.data.ChannelRepository
 import app.fugueti.launcher.tv.data.InstalledApp
@@ -28,12 +28,22 @@ import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.flow.mapLatest
+import kotlinx.coroutines.flow.merge
+import app.fugueti.launcher.tv.data.Featured
+import app.fugueti.launcher.tv.data.FeaturedRepository
+import app.fugueti.launcher.tv.data.isRowVisible
 import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.shareIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.flow.first
 import kotlin.time.Duration.Companion.minutes
 
 class HomeViewModel(
+    private val app: FuguetiApp,
     appRepository: AppRepository,
     val prefs: LauncherPrefs,
     private val weatherRepository: WeatherRepository,
@@ -43,11 +53,13 @@ class HomeViewModel(
     private val move = MutableStateFlow<MoveState?>(null)
     private val rowMove = MutableStateFlow<RowMoveState?>(null)
     private val channelRefresh = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+    private val screenResumed = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
     private val permission = MutableStateFlow(channelRepository.hasPermission())
 
+    // Shared: the home state and the highlights read the same TvProvider query.
     private val channels = combine(channelRepository.rows(channelRefresh), permission) { rows, granted ->
         ChannelsState(rows, granted)
-    }
+    }.shareIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), replay = 1)
 
     private val moves = combine(move, rowMove) { m, r -> m to r }
 
@@ -60,20 +72,44 @@ class HomeViewModel(
         .flatMapLatest { config ->
             if (!config.enabled) flowOf(null) else flow<Weather?> {
                 while (true) {
-                    val result = runCatching { weatherRepository.fetch(config.city, config.imperial, config.wind) }.getOrNull()
-                    emit(result)
                     // No network right after the TV turns on is common: retry sooner.
-                    delay(if (result == null) 2.minutes else 30.minutes)
+                    val (result, next) = weatherRepository.current(
+                        config.city, config.imperial, config.wind,
+                        maxAgeMs = 30.minutes.inWholeMilliseconds, retryMs = 2.minutes.inWholeMilliseconds,
+                    )
+                    emit(result)
+                    // delay() counts uptime, which stops in standby: coming back to the screen also
+                    // re-checks (the cache age is wall-clock time, so a recent reading is reused).
+                    withTimeoutOrNull(next) { screenResumed.first() }
                 }
             }
         }
-        .onStart { emit(null) }
+        // Start from the cached reading (if any) so a recreated screen does not blink the weather.
+        .onStart { emit(app.lastHomeState?.weather) }
+
+    /**
+     * Highlights from Continue watching, then the apps' own rows (one per app first): rebuilt when its first items change or on a new day
+     * (checked when the screen comes back), cached on disk by FeaturedRepository.
+     */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val featured: StateFlow<List<Featured>> =
+        combine(
+            prefs.settings.map { it.rowsEnabled && it.featuredEnabled }.distinctUntilChanged(),
+            // Only rows the user left on in Suggestions, minus the items they cleared.
+            combine(channels, prefs.settings) { ch, s -> FeaturedRepository.pick(ch.rows.filter { s.isRowVisible(it) }, s.featuredDismissed) }
+                .distinctUntilChanged { a, b -> a.map { it.packageName to it.title } == b.map { it.packageName to it.title } },
+            merge(flowOf(Unit), screenResumed),
+        ) { on, programs, _ -> if (on) programs else emptyList() }
+            .mapLatest { programs -> if (programs.isEmpty()) emptyList() else app.featured.featured(programs) }
+            .distinctUntilChanged()
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     val uiState: StateFlow<HomeUiState> =
         combine(appRepository.apps, prefs.settings, moves, weather, channels) { apps, settings, (m, r), w, ch ->
             buildHomeState(apps, settings, m, w, ch, r)
         }
-            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), HomeUiState())
+            .onEach { if (it.movingPackage == null && it.movingRow == null) app.lastHomeState = it }
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), app.lastHomeState ?: HomeUiState())
 
     // --- Move mode --------------------------------------------------------------------------
 
@@ -99,6 +135,11 @@ class HomeViewModel(
     // --- Channel rows ---------------------------------------------------------------------
 
     /** Call when returning to the screen (permission may have been granted) and after the request. */
+    /** Call from onResume: the weather is re-checked (it may be hours old after standby). */
+    fun onScreenResumed() {
+        screenResumed.tryEmit(Unit)
+    }
+
     fun refreshChannels() {
         permission.value = channelRepository.hasPermission()
         channelRefresh.tryEmit(Unit)
@@ -133,7 +174,17 @@ class HomeViewModel(
     fun setVisible(app: InstalledApp, visible: Boolean) = launch { prefs.setVisible(app, visible) }
     fun setWallpaperBase(base: WallpaperBase) = launch { prefs.setWallpaperBase(base) }
     fun setWallpaperColor(argb: Int) = launch { prefs.setWallpaperColor(argb) }
-    fun setWallpaperDynamic(enabled: Boolean) = launch { prefs.setWallpaperDynamic(enabled) }
+    fun setRowsEnabled(enabled: Boolean) = launch { prefs.setRowsEnabled(enabled) }
+    fun resetAll() = launch { prefs.resetAll() }
+    fun resetSuggestions() = launch { prefs.resetSuggestions() }
+    fun setFeaturedEnabled(enabled: Boolean) = launch { prefs.setFeaturedEnabled(enabled) }
+    fun setSuggestionsFirst(first: Boolean) = launch { prefs.setSuggestionsFirst(first) }
+    fun setRowsShown(shown: Boolean) = launch { prefs.setRowsShown(shown) }
+    /** Hides this series from the spotlight for 30 days (the X on the spotlight). */
+    fun dismissFeatured(item: app.fugueti.launcher.tv.data.Featured) = launch { prefs.dismissFeatured(listOf(FeaturedRepository.seriesKey(item.program))) }
+    fun restoreFeatured() = launch { prefs.restoreFeatured() }
+    fun setProfileAccount(name: String?) = launch { prefs.setProfileAccount(name) }
+    fun setAppStyle(style: app.fugueti.launcher.tv.data.AppStyle) = launch { prefs.setAppStyle(style) }
     fun onCustomWallpaperSaved() = launch { prefs.onCustomWallpaperSaved() }
     fun setWeatherEnabled(enabled: Boolean) = launch { prefs.setWeatherEnabled(enabled) }
     fun setWeatherImperial(imperial: Boolean) = launch { prefs.setWeatherImperial(imperial) }
@@ -146,13 +197,9 @@ class HomeViewModel(
     companion object {
         val Factory = viewModelFactory {
             initializer {
-                val application = checkNotNull(this[APPLICATION_KEY])
-                HomeViewModel(
-                    AppRepository(application),
-                    LauncherPrefs(application),
-                    WeatherRepository(),
-                    ChannelRepository(application, application.getString(R.string.row_watch_next)),
-                )
+                // Repositories live in the Application: they outlive a destroyed home Activity.
+                val app = checkNotNull(this[APPLICATION_KEY]) as FuguetiApp
+                HomeViewModel(app, app.appRepository, app.prefs, app.weather, app.channels)
             }
         }
     }

@@ -66,9 +66,9 @@ data class MenuAction(@StringRes val label: Int, @DrawableRes val icon: Int, val
 private fun KeyEvent.isConfirmKey() =
     key == Key.DirectionCenter || key == Key.Enter || key == Key.NumPadEnter || key == Key.ButtonA
 
-private val MenuColor = Color(0xFFEEEEEE)
-private val MenuFocused = Color(0xFFD6D6D6)
-private val MenuText = Color(0xFF202124)
+private val MenuColor = Color(0xFFE6F1F4)
+private val MenuFocused = Color(0xFFBFE8EF)
+private val MenuText = Color(0xFF0B2E40)
 private val ArrowSize = 12.dp
 private const val ScrimAlpha = 0.72f
 private const val AnchorScale = 1.1f

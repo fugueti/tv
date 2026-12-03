@@ -7,8 +7,6 @@ import app.fugueti.launcher.tv.R
 enum class ClockLayout {
     /** Only icon and temperature under the clock. */
     MINIMAL,
-    /** Weather under the clock, alternating temperature and details every 10 s. */
-    ALTERNATING,
     /** One fixed line under the clock: temperature, description, low–high. */
     LINE,
     /** Fixed block under the clock: temperature with icon, details next to it. */
@@ -30,47 +28,48 @@ data class ClockStyle(
     val size: ClockSize = ClockSize.SMALL,
     val date: ClockDate = ClockDate.NONE,
     val format: ClockFormat = ClockFormat.SYSTEM,
-    val seconds: Boolean = false,
     val separator: ClockSeparator = ClockSeparator.COLON,
 )
 
-enum class WallpaperBase { PICTURE, SOLID, CUSTOM }
+/** LIVE: "I See Stars" with the live sky (day/night); PICTURE: the same artwork, still. */
+enum class WallpaperBase { LIVE, PICTURE, SOLID, CUSTOM }
+
+/** How apps show in the grid: the TV banner (16:9) or the round icon (Google TV style). */
+enum class AppStyle { BANNER, ROUND }
 
 /** Wind speed unit (the value sent to Open-Meteo as `wind_speed_unit`). */
 enum class WindUnit(val apiValue: String) { KMH("kmh"), MS("ms"), MPH("mph") }
 
-/**
- * Packages whose channels are advertising/promotion (sponsored apps, manufacturer storefronts).
- * Hidden by default even when the system marks them browsable; the user can turn them on.
- */
-val PromoChannelPackages = setOf(
-    "com.google.android.tvrecommendations", // Google "Apps Spotlight" / "Sponsored"
-    "com.google.android.leanbacklauncher.partnercustomizer",
-    "com.google.android.videos", // Google Play Movies: buy/rent storefronts
-    "com.sony.dtv.sonyselect", // Sony Select: Featured
-    "com.tcl.partnercustomizer", // TCL "Selected": sponsored apps
-)
-
 data class WallpaperColor(@StringRes val name: Int, val argb: Int)
 
-/** Solid color palette (the first one, Night, is the default). */
+/** Solid color palette: dark tones that sit well behind TV tiles (black is the default). */
 val WallpaperColors = listOf(
     WallpaperColor(R.string.color_night, 0xFF10283A.toInt()),
-    WallpaperColor(R.string.color_black, 0xFF000000.toInt()),
-    WallpaperColor(R.string.color_charcoal, 0xFF2A2A2A.toInt()),
-    WallpaperColor(R.string.color_pine, 0xFF1B3A2A.toInt()),
-    WallpaperColor(R.string.color_wine, 0xFF5C2433.toInt()),
+    WallpaperColor(R.string.color_midnight, 0xFF0F1B2D.toInt()),
     WallpaperColor(R.string.color_ocean, 0xFF0C4A6E.toInt()),
-    WallpaperColor(R.string.color_blue, 0xFF2563EB.toInt()),
+    WallpaperColor(R.string.color_indigo, 0xFF1E1B4B.toInt()),
+    WallpaperColor(R.string.color_plum, 0xFF3B1F4A.toInt()),
+    WallpaperColor(R.string.color_wine, 0xFF5C2433.toInt()),
+    WallpaperColor(R.string.color_rust, 0xFF6B2E1A.toInt()),
+    WallpaperColor(R.string.color_cocoa, 0xFF3E2A20.toInt()),
+    WallpaperColor(R.string.color_olive, 0xFF3A4220.toInt()),
+    WallpaperColor(R.string.color_pine, 0xFF1B3A2A.toInt()),
+    WallpaperColor(R.string.color_teal, 0xFF134E4A.toInt()),
+    WallpaperColor(R.string.color_slate, 0xFF334155.toInt()),
+    WallpaperColor(R.string.color_charcoal, 0xFF2A2A2A.toInt()),
+    WallpaperColor(R.string.color_black, 0xFF000000.toInt()),
     WallpaperColor(R.string.color_sand, 0xFFC4B59A.toInt()),
 )
+
+/** "#RRGGBB" for a color. */
+fun hexOf(argb: Int): String = "#%06X".format(argb and 0xFFFFFF)
 
 /**
  * Like the stock TV launcher: apps made for TV (LEANBACK_LAUNCHER) are shown by default; regular
  * apps (LAUNCHER only) stay hidden until the user enables them in Apps.
  */
 fun LauncherSettings.isRowVisible(row: TvRow): Boolean =
-    if (row.packageName in PromoChannelPackages) row.key in enabledPromoRows else row.key !in removedRows
+    row.key !in removedRows
 
 fun LauncherSettings.isVisible(app: InstalledApp): Boolean =
     if (app.isLeanback) app.packageName !in hidden else app.packageName in shown
@@ -82,17 +81,17 @@ data class LauncherSettings(
     val shown: Set<String> = emptySet(),
     /** Saved manual order (packages). Empty = install order. */
     val order: List<String> = emptyList(),
-    val wallpaperBase: WallpaperBase = WallpaperBase.PICTURE,
-    val wallpaperColor: Int = WallpaperColors.first().argb,
-    val wallpaperDynamic: Boolean = false,
+    /** Solid black by default: the cheapest background for slow TVs. */
+    val wallpaperBase: WallpaperBase = WallpaperBase.SOLID,
+    val wallpaperColor: Int = 0xFF000000.toInt(),
     /** Changes with every custom image picked, so the file is reloaded. */
     val customWallpaperVersion: Long = 0L,
+    /** Master switch for channel rows and Continue watching (off: nothing is read from the TvProvider). */
+    val rowsEnabled: Boolean = true,
     /** Manual order of channel rows (TvRow keys). */
     val rowOrder: List<String> = emptyList(),
     /** Rows the user removed from the home screen. */
     val removedRows: Set<String> = emptySet(),
-    /** Promotional rows ([PromoChannelPackages]) the user chose to see anyway. */
-    val enabledPromoRows: Set<String> = emptySet(),
     val weatherWindUnit: WindUnit = WindUnit.KMH,
     val weatherEnabled: Boolean = true,
     val weatherImperial: Boolean = false,
@@ -100,4 +99,15 @@ data class LauncherSettings(
     val weatherCity: String = "",
     val clockLayout: ClockLayout = ClockLayout.BESIDE,
     val clockStyle: ClockStyle = ClockStyle(),
+    /** Google account the user picked for the profile button (its name, an e-mail); null = not linked. */
+    val profileAccount: String? = null,
+    val appStyle: AppStyle = AppStyle.BANNER,
+    /** Highlight at the top from Continue watching (see FeaturedRepository). */
+    val featuredEnabled: Boolean = true,
+    /** Suggestion rows above the apps (Google TV order); off = apps first. */
+    val suggestionsFirst: Boolean = false,
+    /** Channel rows on the home screen; off keeps only the Spotlight. */
+    val rowsShown: Boolean = true,
+    /** Spotlight items the user cleared (FeaturedRepository.keyOf); they never come back. */
+    val featuredDismissed: Set<String> = emptySet(),
 )

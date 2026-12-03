@@ -46,13 +46,25 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.tv.material3.Icon
+import androidx.tv.material3.Border
+import androidx.tv.material3.ClickableSurfaceDefaults
+import androidx.tv.material3.Surface
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.layout.Row
+import app.fugueti.launcher.tv.data.WallpaperColor
+import app.fugueti.launcher.tv.data.AppStyle
+import app.fugueti.launcher.tv.data.hexOf
 import androidx.tv.material3.ListItem
+import androidx.tv.material3.LocalContentColor
+import androidx.compose.ui.graphics.luminance
+import app.fugueti.launcher.tv.ui.theme.FuguetiTeal
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Switch
 import androidx.tv.material3.Text
@@ -60,7 +72,6 @@ import app.fugueti.launcher.tv.ui.theme.FuguetiFont
 import app.fugueti.launcher.tv.R
 import app.fugueti.launcher.tv.data.WallpaperBase
 import app.fugueti.launcher.tv.data.WallpaperColors
-import app.fugueti.launcher.tv.data.PromoChannelPackages
 import app.fugueti.launcher.tv.data.WindUnit
 import app.fugueti.launcher.tv.data.ClockLayout
 import app.fugueti.launcher.tv.data.ClockStyle
@@ -91,14 +102,20 @@ sealed interface SettingsRoute {
     data object Apps : SettingsRoute
     data object Wallpaper : SettingsRoute
     data object Colors : SettingsRoute
+    data object Hex : SettingsRoute
     data object Rows : SettingsRoute
     data object Weather : SettingsRoute
     data object City : SettingsRoute
     data object Wind : SettingsRoute
+    data object Temperature : SettingsRoute
     data object ClockLayouts : SettingsRoute
     data object ClockStyles : SettingsRoute
     data object About : SettingsRoute
     data object Donate : SettingsRoute
+    data object Reset : SettingsRoute
+    data object Featured : SettingsRoute
+    data object RowLayout : SettingsRoute
+    data object Sources : SettingsRoute
     data class Qr(val title: String, val text: String, @StringRes val hint: Int) : SettingsRoute
 }
 
@@ -135,10 +152,12 @@ fun SettingsPanel(
     BackHandler(onBack = onBack)
     val firstFocus = remember(route) { FocusRequester() }
     var donationPreview by remember { mutableStateOf(Donations.first()) }
+    // Solid: the focused tile's color (null = the "#" tile), named in the caption under the grid.
+    var colorFocus by remember { mutableStateOf<Int?>(null) }
     var layoutPreview by remember { mutableStateOf(state.settings.clockLayout) }
 
     // In Donate the QR fills the free area: an opaque backdrop keeps the home screen from competing with it.
-    val backdrop = if (route == SettingsRoute.Donate || route == SettingsRoute.ClockLayouts || route == SettingsRoute.ClockStyles) Color(0xFF0B0F14) else Color.Black.copy(alpha = 0.35f)
+    val backdrop = if (route == SettingsRoute.Donate || route == SettingsRoute.ClockLayouts || route == SettingsRoute.ClockStyles) Color(0xFF060F18) else Color.Black.copy(alpha = 0.35f)
     Box(Modifier.fillMaxSize().background(backdrop)) {
         // In Donate, the focused item's QR shows large in the free area left of the panel.
         // In Clock layout, the focused option is drawn large, with the real weather, left of the panel.
@@ -170,7 +189,7 @@ fun SettingsPanel(
                 .align(Alignment.CenterEnd)
                 .fillMaxHeight()
                 .width(PanelWidth)
-                .background(Color(0xF0121820))
+                .background(Color(0xF013212E))
                 .padding(top = 40.dp, start = 24.dp, end = 24.dp)
                 .focusGroup()
                 .focusProperties { onExit = { cancelFocusChange() } },
@@ -186,15 +205,25 @@ fun SettingsPanel(
                     when (route) {
                         SettingsRoute.Main -> mainItems(onNavigate)
                         SettingsRoute.Apps -> appsItems(state, viewModel)
-                        SettingsRoute.Wallpaper -> wallpaperItems(state, viewModel, onNavigate, onPickWallpaper)
-                        SettingsRoute.Colors -> colorItems(state, viewModel)
-                        SettingsRoute.Rows -> rowsItems(state, viewModel, onRequestChannels)
+                        SettingsRoute.Wallpaper -> wallpaperItems(state, viewModel, system, onNavigate, onPickWallpaper)
+                        SettingsRoute.Colors -> colorItems(state, viewModel, colorFocus, { colorFocus = it }, onNavigate)
+                        SettingsRoute.Hex -> item { HexEditor(state.settings.wallpaperColor, viewModel::setWallpaperColor, onBack) }
+                        SettingsRoute.Rows -> rowsItems(state, viewModel, onNavigate, onRequestChannels)
+                        SettingsRoute.Featured -> featuredItems(state, viewModel)
+                        SettingsRoute.RowLayout -> rowLayoutItems(state, viewModel)
+                        SettingsRoute.Sources -> sourcesItems(state, viewModel, onRequestChannels)
                         SettingsRoute.Weather -> weatherItems(state, viewModel, onNavigate)
                         SettingsRoute.Wind -> windItems(state, viewModel)
+                        SettingsRoute.Temperature -> temperatureItems(state, viewModel)
                         SettingsRoute.ClockStyles -> clockStyleItems(state.settings.clockStyle, viewModel::setClockStyle)
                         SettingsRoute.ClockLayouts -> clockLayoutItems(state, viewModel) { layoutPreview = it }
                         SettingsRoute.City -> item { CityEditor(state.settings.weatherCity, viewModel::setWeatherCity, onBack) }
                         SettingsRoute.About -> aboutItems(system, onNavigate)
+                        SettingsRoute.Reset -> resetItems(onBack) {
+                            viewModel.resetAll()
+                            layoutPreview = ClockLayout.BESIDE
+                            onBack()
+                        }
                         SettingsRoute.Donate -> donateItems(onNavigate) { donationPreview = it }
                         is SettingsRoute.Qr -> item { QrView(route) }
                     }
@@ -211,28 +240,48 @@ private fun title(route: SettingsRoute): String = when (route) {
     SettingsRoute.Apps -> stringResource(R.string.settings_apps)
     SettingsRoute.Wallpaper -> stringResource(R.string.settings_wallpaper)
     SettingsRoute.Colors -> stringResource(R.string.wallpaper_solid)
+    SettingsRoute.Hex -> stringResource(R.string.wallpaper_hex)
     SettingsRoute.Rows -> stringResource(R.string.settings_rows)
     SettingsRoute.Weather -> stringResource(R.string.settings_weather)
     SettingsRoute.City -> stringResource(R.string.weather_city)
     SettingsRoute.Wind -> stringResource(R.string.weather_wind_unit)
+    SettingsRoute.Temperature -> stringResource(R.string.weather_temp_unit)
     SettingsRoute.ClockLayouts -> stringResource(R.string.clock_layout)
     SettingsRoute.ClockStyles -> stringResource(R.string.clock_style)
     SettingsRoute.About -> stringResource(R.string.settings_about)
+    SettingsRoute.Reset -> stringResource(R.string.reset_default)
+    SettingsRoute.Featured -> stringResource(R.string.featured_title)
+    SettingsRoute.RowLayout -> stringResource(R.string.rows_title)
+    SettingsRoute.Sources -> stringResource(R.string.sources_title)
     SettingsRoute.Donate -> stringResource(R.string.about_donate)
     is SettingsRoute.Qr -> route.title
 }
 
-// --- Telas ---------------------------------------------------------------------------------------
+// --- Screens -----------------------------------------------------------------------------------------
 
 private fun LazyListScope.mainItems(onNavigate: (SettingsRoute) -> Unit) {
+    item { SettingRow(R.string.settings_weather, stringResource(R.string.settings_weather_desc), chevron = true) { onNavigate(SettingsRoute.Weather) } }
     item { SettingRow(R.string.settings_apps, stringResource(R.string.settings_apps_desc), chevron = true) { onNavigate(SettingsRoute.Apps) } }
-    item { SettingRow(R.string.settings_weather, chevron = true) { onNavigate(SettingsRoute.Weather) } }
     item { SettingRow(R.string.settings_rows, stringResource(R.string.settings_rows_desc), chevron = true) { onNavigate(SettingsRoute.Rows) } }
-    item { SettingRow(R.string.settings_wallpaper, chevron = true) { onNavigate(SettingsRoute.Wallpaper) } }
-    item { SettingRow(R.string.settings_about, chevron = true) { onNavigate(SettingsRoute.About) } }
+    item { SettingRow(R.string.settings_wallpaper, stringResource(R.string.settings_wallpaper_desc), chevron = true) { onNavigate(SettingsRoute.Wallpaper) } }
+    item { SettingRow(R.string.reset_default, stringResource(R.string.reset_all_desc)) { onNavigate(SettingsRoute.Reset) } }
+    item {
+        // "Version 0.0.4", or "Update available" when the updater found one (same as the badge).
+        val context = LocalContext.current
+        val update by Updates.available.collectAsStateWithLifecycle()
+        val desc = if (update != null) stringResource(R.string.update_available)
+        else stringResource(R.string.about_version, Updates.currentVersion(context))
+        SettingRow(R.string.settings_about, desc) { onNavigate(SettingsRoute.About) }
+    }
 }
 
 private fun LazyListScope.appsItems(state: HomeUiState, viewModel: HomeViewModel) {
+    item {
+        val round = state.settings.appStyle == AppStyle.ROUND
+        SettingRow(R.string.app_style, stringResource(if (round) R.string.app_style_round else R.string.app_style_banner)) {
+            viewModel.setAppStyle(if (round) AppStyle.BANNER else AppStyle.ROUND)
+        }
+    }
     val sorted = state.allApps.sortedBy { it.label.lowercase() }
     items(sorted, key = { it.packageName }) { app ->
         val visible = state.settings.isVisible(app)
@@ -256,7 +305,56 @@ private fun LazyListScope.appsItems(state: HomeUiState, viewModel: HomeViewModel
     }
 }
 
-private fun LazyListScope.rowsItems(state: HomeUiState, viewModel: HomeViewModel, onRequestChannels: () -> Unit) {
+private fun LazyListScope.rowsItems(state: HomeUiState, viewModel: HomeViewModel, onNavigate: (SettingsRoute) -> Unit, onRequestChannels: () -> Unit) {
+    // Like "Show weather": everything below the switch is disabled while rows are off.
+    val on = state.settings.rowsEnabled
+    item { SwitchRow(R.string.rows_show, R.string.settings_rows_desc, on) { viewModel.setRowsEnabled(!on) } }
+    item {
+        // "On · 2 hidden titles": titles dismissed with the X count too.
+        val hidden = state.settings.featuredDismissed.size
+        val status = stringResource(if (state.settings.featuredEnabled) R.string.state_on else R.string.state_off) +
+            if (hidden > 0) " · " + pluralStringResource(R.plurals.featured_restore_desc, hidden, hidden) else ""
+        SettingRow(R.string.featured_title, status, chevron = true, enabled = on) { onNavigate(SettingsRoute.Featured) }
+    }
+    item {
+        // "On · Below apps" / "Off · Below apps": the switch and the position at a glance.
+        val status = stringResource(if (state.settings.rowsShown) R.string.state_on else R.string.state_off) + " · " +
+            stringResource(if (state.settings.suggestionsFirst) R.string.rows_above_apps else R.string.rows_below_apps)
+        SettingRow(R.string.rows_title, status, chevron = true, enabled = on) { onNavigate(SettingsRoute.RowLayout) }
+    }
+    item {
+        val status = if (!state.channelsPermission) {
+            stringResource(R.string.rows_permission_title)
+        } else {
+            val total = state.allRows.size
+            pluralStringResource(R.plurals.sources_status, total, state.allRows.count { state.settings.isRowVisible(it) }, total)
+        }
+        SettingRow(R.string.sources_title, status, chevron = true, enabled = on) { onNavigate(SettingsRoute.Sources) }
+    }
+    item {
+        val context = androidx.compose.ui.platform.LocalContext.current
+        SettingRow(R.string.suggestions_reset, stringResource(R.string.suggestions_reset_desc)) {
+            viewModel.resetSuggestions()
+            android.widget.Toast.makeText(context, R.string.suggestions_reset_done, android.widget.Toast.LENGTH_SHORT).show()
+        }
+    }
+}
+
+/** Rows: shown or not (Spotlight alone), and where they sit on the home screen. */
+private fun LazyListScope.rowLayoutItems(state: HomeUiState, viewModel: HomeViewModel) {
+    val shown = state.settings.rowsShown
+    item { SwitchRow(R.string.rows_visible, R.string.rows_visible_desc, shown) { viewModel.setRowsShown(!shown) } }
+    item {
+        SwitchRow(R.string.rows_first, R.string.rows_first_desc, state.settings.suggestionsFirst, enabled = shown) {
+            viewModel.setSuggestionsFirst(!state.settings.suggestionsFirst)
+        }
+    }
+}
+
+/** Sources: every row the apps publish, all shown until the user turns one off. */
+private fun LazyListScope.sourcesItems(state: HomeUiState, viewModel: HomeViewModel, onRequestChannels: () -> Unit) {
+    // Fugueti adds no ads, but the apps' own rows may carry them (Sony Select, TCL Selected…).
+    item { Text(stringResource(R.string.sources_ads_note), fontSize = 14.sp, color = Color.White.copy(alpha = 0.7f), modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) }
     if (!state.channelsPermission) {
         item { SettingRow(R.string.rows_permission_title, stringResource(R.string.rows_permission_desc), onClick = onRequestChannels) }
         return
@@ -266,74 +364,195 @@ private fun LazyListScope.rowsItems(state: HomeUiState, viewModel: HomeViewModel
     }
     items(state.allRows, key = { it.key }) { row ->
         val shown = state.settings.isRowVisible(row)
-        val promo = row.packageName in PromoChannelPackages
         ListItem(
             selected = false,
             onClick = { viewModel.setRowVisible(row, !shown) },
             headlineContent = { Text(row.title, maxLines = 1) },
-            supportingContent = {
-                Text(
-                    when {
-                        shown -> stringResource(R.string.row_shown)
-                        promo -> stringResource(R.string.row_promo_hidden)
-                        else -> stringResource(R.string.row_removed)
-                    },
-                )
-            },
+            supportingContent = { Text(stringResource(if (shown) R.string.row_shown else R.string.row_removed)) },
             trailingContent = { Switch(checked = shown, onCheckedChange = null) },
         )
+    }
+}
+
+/** Spotlight: its own switch, and "Restore" for titles dismissed with the X on the home screen. */
+private fun LazyListScope.featuredItems(state: HomeUiState, viewModel: HomeViewModel) {
+    val on = state.settings.featuredEnabled
+    item { SwitchRow(R.string.featured_show, R.string.featured_show_desc, on) { viewModel.setFeaturedEnabled(!on) } }
+    item {
+        // Brings back only what Dismiss hid (Reset to default would wipe everything).
+        val context = androidx.compose.ui.platform.LocalContext.current
+        val hidden = state.settings.featuredDismissed.size
+        SettingRow(
+            R.string.featured_restore,
+            pluralStringResource(R.plurals.featured_restore_desc, hidden, hidden),
+            enabled = on && hidden > 0,
+        ) {
+            viewModel.restoreFeatured()
+            android.widget.Toast.makeText(context, R.string.featured_restored, android.widget.Toast.LENGTH_SHORT).show()
+        }
     }
 }
 
 private fun LazyListScope.wallpaperItems(
     state: HomeUiState,
     viewModel: HomeViewModel,
+    system: SystemActions,
     onNavigate: (SettingsRoute) -> Unit,
     onPickWallpaper: () -> Unit,
 ) {
     val s = state.settings
+    item {
+        val colorName = WallpaperColors.firstOrNull { it.argb == s.wallpaperColor }?.let { stringResource(it.name) }
+        SettingRow(
+            R.string.wallpaper_solid,
+            if (s.wallpaperBase == WallpaperBase.SOLID) colorName ?: hexOf(s.wallpaperColor) else stringResource(R.string.wallpaper_solid_desc),
+            checked = s.wallpaperBase == WallpaperBase.SOLID,
+            chevron = true,
+        ) { onNavigate(SettingsRoute.Colors) }
+    }
     item {
         SettingRow(R.string.wallpaper_picture, stringResource(R.string.wallpaper_picture_desc), checked = s.wallpaperBase == WallpaperBase.PICTURE) {
             viewModel.setWallpaperBase(WallpaperBase.PICTURE)
         }
     }
     item {
-        val colorName = WallpaperColors.firstOrNull { it.argb == s.wallpaperColor }?.let { stringResource(it.name) }
-        SettingRow(
-            R.string.wallpaper_solid,
-            if (s.wallpaperBase == WallpaperBase.SOLID && colorName != null) colorName else stringResource(R.string.wallpaper_solid_desc),
-            checked = s.wallpaperBase == WallpaperBase.SOLID,
-            chevron = true,
-        ) { onNavigate(SettingsRoute.Colors) }
+        SettingRow(R.string.wallpaper_live, stringResource(R.string.wallpaper_live_desc), checked = s.wallpaperBase == WallpaperBase.LIVE) {
+            viewModel.setWallpaperBase(WallpaperBase.LIVE)
+        }
     }
     item {
         SettingRow(R.string.wallpaper_custom, stringResource(R.string.wallpaper_custom_desc), checked = s.wallpaperBase == WallpaperBase.CUSTOM) {
             onPickWallpaper()
         }
     }
+    // Artwork credit (CC0 asks for nothing, but haven1 deserves it); opens the Fedora wiki page.
     item {
+        val title = stringResource(R.string.wallpaper_picture)
         ListItem(
             selected = false,
-            onClick = { viewModel.setWallpaperDynamic(!s.wallpaperDynamic) },
-            headlineContent = { Text(stringResource(R.string.wallpaper_dynamic)) },
-            supportingContent = { Text(stringResource(R.string.wallpaper_dynamic_desc)) },
-            trailingContent = { Switch(checked = s.wallpaperDynamic, onCheckedChange = null) },
+            onClick = {
+                if (!system.openUrl(WALLPAPER_CREDIT_URL)) onNavigate(SettingsRoute.Qr(title, WALLPAPER_CREDIT_URL, R.string.about_scan_link))
+            },
+            headlineContent = {
+                Text(stringResource(R.string.wallpaper_credit), fontSize = 12.sp, color = Color.White.copy(alpha = 0.6f))
+            },
         )
     }
 }
 
-private fun LazyListScope.colorItems(state: HomeUiState, viewModel: HomeViewModel) {
-    items(WallpaperColors, key = { it.argb }) { color ->
-        val selected = state.settings.wallpaperBase == WallpaperBase.SOLID && state.settings.wallpaperColor == color.argb
-        ListItem(
-            selected = false,
-            onClick = { viewModel.setWallpaperColor(color.argb) },
-            headlineContent = { Text(stringResource(color.name)) },
-            leadingContent = {
-                Box(Modifier.size(28.dp).clip(CircleShape).background(Color(color.argb)).border(1.dp, Color.White.copy(alpha = 0.5f), CircleShape))
+private fun LazyListScope.colorItems(
+    state: HomeUiState,
+    viewModel: HomeViewModel,
+    focused: Int?,
+    onFocus: (Int?) -> Unit,
+    onNavigate: (SettingsRoute) -> Unit,
+) {
+    val s = state.settings
+    val current = if (s.wallpaperBase == WallpaperBase.SOLID) s.wallpaperColor else null
+    // Grid navigated with the D-pad; the last tile opens the hex keypad.
+    val tiles: List<WallpaperColor?> = WallpaperColors + null
+    tiles.chunked(4).forEach { row ->
+        item {
+            Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                row.forEach { color ->
+                    val selected = color != null && color.argb == current
+                    Surface(
+                        onClick = { if (color != null) viewModel.setWallpaperColor(color.argb) else onNavigate(SettingsRoute.Hex) },
+                        modifier = Modifier.weight(1f).aspectRatio(1f).onFocusChanged { if (it.isFocused) onFocus(color?.argb) },
+                        shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(12.dp)),
+                        colors = ClickableSurfaceDefaults.colors(
+                            containerColor = color?.let { Color(it.argb) } ?: Color(0xFF1C2E3E),
+                            focusedContainerColor = color?.let { Color(it.argb) } ?: Color(0xFF2A3F52),
+                        ),
+                        border = ClickableSurfaceDefaults.border(
+                            border = Border(BorderStroke(1.dp, Color.White.copy(alpha = if (selected) 0.9f else 0.18f))),
+                            focusedBorder = Border(BorderStroke(3.dp, Color.White)),
+                        ),
+                        scale = ClickableSurfaceDefaults.scale(focusedScale = 1.08f),
+                    ) {
+                        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                            when {
+                                color == null -> Text("#", fontSize = 22.sp, color = Color.White)
+                                selected -> Icon(painterResource(R.drawable.ic_check), contentDescription = null, tint = if (color.argb == 0xFFC4B59A.toInt()) Color.Black else Color.White)
+                            }
+                        }
+                    }
+                }
+                repeat(4 - row.size) { Spacer(Modifier.weight(1f)) }
+            }
+        }
+    }
+    item {
+        val shown = focused ?: current
+        val name = WallpaperColors.firstOrNull { it.argb == shown }?.let { stringResource(it.name) }
+        Text(
+            when {
+                shown == null -> stringResource(R.string.wallpaper_hex)
+                name != null -> "$name · ${hexOf(shown)}"
+                else -> hexOf(shown)
             },
-            trailingContent = { if (selected) CheckIcon() },
+            fontSize = 13.sp,
+            color = Color.White.copy(alpha = 0.7f),
+            modifier = Modifier.padding(top = 8.dp, start = 4.dp),
         )
+    }
+}
+
+/** Hex keypad (0–9, A–F): quicker with a remote than the system keyboard. */
+@Composable
+private fun HexEditor(initial: Int, onSave: (Int) -> Unit, onDone: () -> Unit) {
+    var text by remember { mutableStateOf(hexOf(initial).drop(1)) }
+    // The current color is shown first; the first key typed starts a new value.
+    var fresh by remember { mutableStateOf(true) }
+    val valid = text.length == 6
+    val color = if (valid) Color(0xFF000000.toInt() or text.toInt(16)) else Color(0xFF060F18)
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(Color(0xFF060F18))
+                .border(2.dp, Color.White.copy(alpha = 0.8f), RoundedCornerShape(10.dp)).padding(horizontal = 14.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text("#" + text.padEnd(6, '_'), fontSize = 24.sp, color = Color.White, modifier = Modifier.weight(1f))
+            Box(Modifier.size(36.dp).clip(RoundedCornerShape(8.dp)).background(color).border(1.dp, Color.White.copy(alpha = 0.4f), RoundedCornerShape(8.dp)))
+        }
+        "0123456789ABCDEF".chunked(4).forEach { keys ->
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                keys.forEach { k -> HexKey(k.toString(), Modifier.weight(1f)) {
+                    text = if (fresh) k.toString() else if (text.length < 6) text + k else text
+                    fresh = false
+                } }
+            }
+        }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            HexKey("⌫", Modifier.weight(1f)) {
+                text = text.dropLast(1)
+                fresh = false
+            }
+            HexKey("OK", Modifier.weight(1f), enabled = valid) {
+                onSave(0xFF000000.toInt() or text.toInt(16))
+                onDone()
+            }
+        }
+    }
+}
+
+@Composable
+private fun HexKey(label: String, modifier: Modifier, enabled: Boolean = true, onClick: () -> Unit) {
+    Surface(
+        onClick = onClick,
+        enabled = enabled,
+        modifier = modifier.height(44.dp),
+        shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(8.dp)),
+        colors = ClickableSurfaceDefaults.colors(
+            containerColor = Color(0xFF1C2E3E),
+            contentColor = Color.White,
+            focusedContainerColor = Color(0xFFE6F1F4),
+            focusedContentColor = Color(0xFF111111),
+            disabledContainerColor = Color(0xFF13212E),
+            disabledContentColor = Color.White.copy(alpha = 0.3f),
+        ),
+    ) {
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Text(label, fontSize = 18.sp) }
     }
 }
 
@@ -354,8 +573,8 @@ private fun LazyListScope.weatherItems(state: HomeUiState, viewModel: HomeViewMo
         }
     }
     item {
-        SwitchRow(R.string.weather_imperial, R.string.weather_imperial_desc, s.weatherImperial, enabled = on) {
-            viewModel.setWeatherImperial(!s.weatherImperial)
+        SettingRow(R.string.weather_temp_unit, stringResource(temperatureLabel(s.weatherImperial)), chevron = true, enabled = on) {
+            onNavigate(SettingsRoute.Temperature)
         }
     }
     item {
@@ -374,7 +593,6 @@ private fun LazyListScope.weatherItems(state: HomeUiState, viewModel: HomeViewMo
 }
 
 private fun clockLayoutLabel(layout: ClockLayout): Pair<Int, Int> = when (layout) {
-    ClockLayout.ALTERNATING -> R.string.clock_layout_alternating to R.string.clock_layout_alternating_desc
     ClockLayout.LINE -> R.string.clock_layout_line to R.string.clock_layout_line_desc
     ClockLayout.BESIDE -> R.string.clock_layout_beside to R.string.clock_layout_beside_desc
     ClockLayout.BLOCK -> R.string.clock_layout_block to R.string.clock_layout_block_desc
@@ -384,7 +602,7 @@ private fun clockLayoutLabel(layout: ClockLayout): Pair<Int, Int> = when (layout
 /** Shown in the layout preview while the real weather has not loaded (or is turned off). */
 private val PreviewWeather = Weather(
     temperature = 23, imperial = false, icon = R.drawable.weather_partly, description = R.string.weather_partly_cloudy,
-    place = "", minTemperature = 19, maxTemperature = 26, humidity = 72, pressure = 1018, windSpeed = 5.0, windDirection = 135,
+    place = "", minTemperature = 19, maxTemperature = 26, humidity = 72, windSpeed = 5.0, windDirection = 135,
 )
 
 private inline fun <reified E : Enum<E>> E.next(): E = enumValues<E>().let { it[(ordinal + 1) % it.size] }
@@ -428,7 +646,6 @@ private fun LazyListScope.clockStyleItems(style: ClockStyle, onChange: (ClockSty
             ClockSeparator.DOT -> R.string.clock_separator_dot
         })) { onChange(style.copy(separator = style.separator.next())) }
     }
-    item { SwitchRow(R.string.clock_seconds, null, style.seconds) { onChange(style.copy(seconds = !style.seconds)) } }
 }
 
 @Composable
@@ -444,7 +661,8 @@ private fun SwitchRow(@StringRes title: Int, @StringRes desc: Int?, checked: Boo
 }
 
 private fun LazyListScope.clockLayoutItems(state: HomeUiState, viewModel: HomeViewModel, onFocus: (ClockLayout) -> Unit) {
-    items(ClockLayout.entries, key = { it.name }) { layout ->
+    // "Beside the clock" (the default) first, then the rest in declaration order.
+    items(listOf(ClockLayout.BESIDE) + (ClockLayout.entries - ClockLayout.BESIDE), key = { it.name }) { layout ->
         val (name, desc) = clockLayoutLabel(layout)
         ListItem(
             selected = false,
@@ -461,6 +679,15 @@ private fun windLabel(unit: WindUnit): Int = when (unit) {
     WindUnit.KMH -> R.string.wind_unit_kmh
     WindUnit.MS -> R.string.wind_unit_ms
     WindUnit.MPH -> R.string.wind_unit_mph
+}
+
+private fun temperatureLabel(imperial: Boolean): Int =
+    if (imperial) R.string.temp_unit_fahrenheit else R.string.temp_unit_celsius
+
+private fun LazyListScope.temperatureItems(state: HomeUiState, viewModel: HomeViewModel) {
+    items(listOf(false, true), key = { it }) { imperial ->
+        SettingRow(temperatureLabel(imperial), checked = state.settings.weatherImperial == imperial) { viewModel.setWeatherImperial(imperial) }
+    }
 }
 
 private fun LazyListScope.windItems(state: HomeUiState, viewModel: HomeViewModel) {
@@ -520,6 +747,22 @@ private fun LazyListScope.aboutItems(system: SystemActions, onNavigate: (Setting
         SettingRow(R.string.about_developer, stringResource(R.string.about_developer_role)) { link(title, DEVELOPER_URL) }
     }
     item { SettingRow(R.string.about_donate, chevron = true) { onNavigate(SettingsRoute.Donate) } }
+}
+
+private const val WALLPAPER_CREDIT_URL = "https://fedoraproject.org/wiki/File:I-see-stars.jpg"
+
+/** Confirmation: Cancel first (and focused), so a stray OK does not wipe the setup. */
+private fun LazyListScope.resetItems(onCancel: () -> Unit, onReset: () -> Unit) {
+    item {
+        Text(
+            stringResource(R.string.reset_all_confirm),
+            fontSize = 14.sp,
+            color = Color.White.copy(alpha = 0.8f),
+            modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 12.dp),
+        )
+    }
+    item { SettingRow(R.string.reset_cancel, onClick = onCancel) }
+    item { SettingRow(R.string.reset_confirm, onClick = onReset) }
 }
 
 private fun LazyListScope.donateItems(onNavigate: (SettingsRoute) -> Unit, onFocus: (Donation) -> Unit) {
@@ -641,7 +884,9 @@ private fun SettingRow(
 
 @Composable
 private fun CheckIcon() {
-    Icon(painterResource(R.drawable.ic_check), contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+    // Light teal on the dark panel; the logo's deeper teal on a focused (light) row.
+    val onLight = LocalContentColor.current.luminance() < 0.5f
+    Icon(painterResource(R.drawable.ic_check), contentDescription = null, tint = if (onLight) FuguetiTeal else MaterialTheme.colorScheme.primary)
 }
 
 private fun shortAddress(address: String): String =

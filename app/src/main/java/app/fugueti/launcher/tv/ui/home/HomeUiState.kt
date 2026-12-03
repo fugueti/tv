@@ -49,7 +49,8 @@ internal fun buildHomeState(
         settings = settings,
         weather = weather.takeIf { settings.weatherEnabled },
         movingPackage = move?.packageName,
-        rows = arrangeRows(channels.rows, settings, rowMove?.order ?: settings.rowOrder),
+        // Rows off: hidden from home, still listed (disabled) in Settings → Rows.
+        rows = if (settings.rowsEnabled && settings.rowsShown) arrangeRows(channels.rows, settings, rowMove?.order ?: settings.rowOrder) else emptyList(),
         allRows = channels.rows,
         channelsPermission = channels.permission,
         movingRow = rowMove?.key,

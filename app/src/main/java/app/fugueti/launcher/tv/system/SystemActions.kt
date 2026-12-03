@@ -1,6 +1,9 @@
 package app.fugueti.launcher.tv.system
 
+import android.accounts.Account
+import android.accounts.AccountManager
 import android.content.ActivityNotFoundException
+import android.os.Build
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -44,6 +47,26 @@ class SystemActions(private val context: Context) {
         toast(R.string.unavailable)
     }
 
+    /** The account's page in TV Settings (sync, remove); falls back to Add account, then Settings. */
+    fun openAccount(name: String) {
+        val account = Account(name, GOOGLE_ACCOUNT)
+        // Settings.ACTION_ACCOUNT_SYNC_SETTINGS is hidden in the SDK; TV Settings (AOSP and Sony) has it.
+        // AOSP TV Settings (and Sony's copy) read "account_name"; phone Settings reads "account".
+        val sync = Intent("android.settings.ACCOUNT_SYNC_SETTINGS").putExtra("account_name", name).putExtra("account", account)
+        val add = Intent(Settings.ACTION_ADD_ACCOUNT).putExtra(Settings.EXTRA_ACCOUNT_TYPES, arrayOf(GOOGLE_ACCOUNT))
+        if (!startFirstResolvable(sync, add, Intent(Settings.ACTION_SETTINGS))) toast(R.string.unavailable)
+    }
+
+    /**
+     * Whether [name] is still on the TV. Android 8+ shows an app only the accounts the user picked
+     * for it (the chooser grants that), so this needs no permission there. Android 7 would need
+     * GET_ACCOUNTS: there the saved choice is kept as is.
+     */
+    fun hasAccount(name: String): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return true
+        return runCatching { AccountManager.get(context).getAccountsByType(GOOGLE_ACCOUNT).any { it.name == name } }.getOrDefault(true)
+    }
+
     fun openSettings() {
         if (!startFirstResolvable(Intent(Settings.ACTION_SETTINGS))) toast(R.string.unavailable)
     }
@@ -82,7 +105,7 @@ class SystemActions(private val context: Context) {
     } catch (e: ActivityNotFoundException) {
         false
     } catch (e: SecurityException) {
-        Log.w(TAG, "Sem permissão para ${intent.action}", e)
+        Log.w(TAG, "No permission for ${intent.action}", e)
         false
     }
 
@@ -98,7 +121,8 @@ class SystemActions(private val context: Context) {
 
     fun toast(message: Int) = Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
 
-    private companion object {
-        const val TAG = "SystemActions"
+    companion object {
+        const val GOOGLE_ACCOUNT = "com.google"
+        private const val TAG = "SystemActions"
     }
 }

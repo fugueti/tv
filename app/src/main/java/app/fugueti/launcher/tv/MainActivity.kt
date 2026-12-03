@@ -1,5 +1,7 @@
 package app.fugueti.launcher.tv
 
+import android.accounts.Account
+import android.accounts.AccountManager
 import android.content.ActivityNotFoundException
 import android.content.ComponentName
 import android.content.Intent
@@ -16,7 +18,6 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
-import app.fugueti.launcher.tv.data.AppImageLoader
 import app.fugueti.launcher.tv.data.ChannelRepository
 import app.fugueti.launcher.tv.data.InstalledApp
 import app.fugueti.launcher.tv.data.TvProgram
@@ -35,10 +36,16 @@ class MainActivity : ComponentActivity() {
 
     private val viewModel: HomeViewModel by viewModels { HomeViewModel.Factory }
     private val homePresses = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+    private lateinit var system: SystemActions
 
     private val requestTvListings = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         viewModel.refreshChannels()
         if (!granted) toast(getString(R.string.rows_permission_denied))
+    }
+
+    /** System account chooser: picking an account also makes it visible to Fugueti (Android 8+). */
+    private val chooseAccount = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        result.data?.getStringExtra(AccountManager.KEY_ACCOUNT_NAME)?.let(viewModel::setProfileAccount)
     }
 
     private val pickImage = registerForActivityResult(ActivityResultContracts.GetContent()) { uri ->
@@ -47,8 +54,9 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val imageLoader = AppImageLoader(applicationContext)
-        val system = SystemActions(this)
+        // Process-wide: the banner cache survives the Activity being destroyed.
+        val imageLoader = (application as FuguetiApp).imageLoader
+        system = SystemActions(this)
         Updates.init(this)
 
         // We are the home screen: Back with nothing open does nothing.
@@ -67,16 +75,24 @@ class MainActivity : ComponentActivity() {
                         onOpenProgram = ::openProgram,
                         onRequestChannels = { requestTvListings.launch(ChannelRepository.PERMISSION) },
                         onPickWallpaper = ::pickWallpaper,
+                        onProfile = ::openProfile,
+                        onChooseAccount = ::chooseProfileAccount,
                     )
                 }
             }
         }
+        // The wallpaper covers the whole window: drop the theme background after the first frame
+        // (kept for the cold start) so the GPU does not paint one more full-screen layer each frame.
+        window.decorView.post { window.setBackgroundDrawable(null) }
     }
 
     override fun onResume() {
         super.onResume()
         syncLauncherEntry()
         viewModel.refreshChannels()
+        viewModel.onScreenResumed()
+        // The account may have been removed in TV Settings meanwhile.
+        viewModel.uiState.value.settings.profileAccount?.let { if (!system.hasAccount(it)) viewModel.setProfileAccount(null) }
     }
 
     /**
@@ -127,6 +143,23 @@ class MainActivity : ComponentActivity() {
             }
         }
         toast(getString(R.string.error_launch, program.title))
+    }
+
+    /** Linked: the account's page in TV Settings; otherwise the chooser. */
+    private fun openProfile() {
+        val account = viewModel.uiState.value.settings.profileAccount
+        if (account != null) system.openAccount(account) else chooseProfileAccount()
+    }
+
+    private fun chooseProfileAccount() {
+        val current = viewModel.uiState.value.settings.profileAccount?.let { Account(it, SystemActions.GOOGLE_ACCOUNT) }
+        @Suppress("DEPRECATION")
+        val intent = AccountManager.newChooseAccountIntent(current, null, arrayOf(SystemActions.GOOGLE_ACCOUNT), null, null, null, null)
+        try {
+            chooseAccount.launch(intent)
+        } catch (_: ActivityNotFoundException) {
+            toast(getString(R.string.unavailable))
+        }
     }
 
     private fun pickWallpaper() {

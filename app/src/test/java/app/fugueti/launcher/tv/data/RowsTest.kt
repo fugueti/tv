@@ -19,11 +19,9 @@ class RowsTest {
     }
 
     @Test
-    fun promoRowsHiddenUntilEnabled() {
+    fun promoRowsShownByDefault() {
         val promo = row("ch:com.sony.dtv.sonyselect:Featured", "com.sony.dtv.sonyselect")
-        assertEquals(listOf("watch_next", "ch:a", "ch:b"), arrangeRows(rows + promo, LauncherSettings()).map { it.key })
-        val enabled = LauncherSettings(enabledPromoRows = setOf(promo.key))
-        assertEquals(4, arrangeRows(rows + promo, enabled).size)
+        assertEquals(4, arrangeRows(rows + promo, LauncherSettings()).size)
     }
 
     @Test

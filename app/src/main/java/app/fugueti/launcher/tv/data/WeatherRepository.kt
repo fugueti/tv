@@ -23,7 +23,6 @@ data class Weather(
     /** % */
     val humidity: Int = 0,
     /** hPa (sea level) */
-    val pressure: Int = 0,
     /** in [windUnit] */
     val windSpeed: Double = 0.0,
     val windUnit: WindUnit = WindUnit.KMH,
@@ -37,13 +36,38 @@ data class Weather(
  */
 class WeatherRepository {
 
+    private data class Cached(val key: Triple<String, Boolean, WindUnit>, val at: Long, val weather: Weather)
+
+    /** Last reading, process-wide: a recreated home Activity reuses it instead of fetching again. */
+    @Volatile private var last: Cached? = null
+
+    private companion object {
+        const val STALE_MS = 3 * 60 * 60 * 1000L
+    }
+
+    /**
+     * The weather for these settings, from memory when it is younger than [maxAgeMs]; returns it
+     * with how long until the next refresh is due (sooner after a failure).
+     */
+    suspend fun current(city: String, imperial: Boolean, windUnit: WindUnit, maxAgeMs: Long, retryMs: Long): Pair<Weather?, Long> {
+        val key = Triple(city, imperial, windUnit)
+        val now = System.currentTimeMillis()
+        last?.takeIf { it.key == key && now - it.at in 0 until maxAgeMs }?.let { return it.weather to (maxAgeMs - (now - it.at)) }
+        val fresh = runCatching { fetch(city, imperial, windUnit) }.getOrNull()
+        if (fresh != null) last = Cached(key, now, fresh)
+        // Wi-Fi often is not up yet right after the TV wakes: keep the last reading (up to 3 h old)
+        // on screen instead of blanking the weather until the retry.
+        val shown = fresh ?: last?.takeIf { it.key == key && now - it.at in 0 until STALE_MS }?.weather
+        return shown to (if (fresh == null) retryMs else maxAgeMs)
+    }
+
     suspend fun fetch(city: String, imperial: Boolean, windUnit: WindUnit): Weather? = withContext(Dispatchers.IO) {
         val place = resolvePlace(city) ?: return@withContext null
         val units = (if (imperial) "&temperature_unit=fahrenheit" else "") + "&wind_speed_unit=${windUnit.apiValue}"
         val json = JSONObject(
             get(
                 "https://api.open-meteo.com/v1/forecast?latitude=${place.lat}&longitude=${place.lon}" +
-                    "&current=temperature_2m,relative_humidity_2m,weather_code,pressure_msl,wind_speed_10m,wind_direction_10m" +
+                    "&current=temperature_2m,relative_humidity_2m,weather_code,is_day,wind_speed_10m,wind_direction_10m" +
                     "&daily=temperature_2m_max,temperature_2m_min&forecast_days=1&timezone=auto$units",
             ),
         )
@@ -54,13 +78,12 @@ class WeatherRepository {
         Weather(
             temperature = temperature,
             imperial = imperial,
-            icon = iconFor(code),
+            icon = iconFor(code, isDay = current.optInt("is_day", 1) == 1),
             description = descriptionFor(code),
             place = place.name,
             minTemperature = daily?.optJSONArray("temperature_2m_min")?.optDouble(0)?.takeIf { !it.isNaN() }?.roundToInt() ?: temperature,
             maxTemperature = daily?.optJSONArray("temperature_2m_max")?.optDouble(0)?.takeIf { !it.isNaN() }?.roundToInt() ?: temperature,
             humidity = current.optDouble("relative_humidity_2m", 0.0).roundToInt(),
-            pressure = current.optDouble("pressure_msl", 0.0).roundToInt(),
             windSpeed = current.optDouble("wind_speed_10m", 0.0),
             windUnit = windUnit,
             windDirection = current.optDouble("wind_direction_10m", 0.0).roundToInt(),
@@ -117,9 +140,10 @@ internal fun parseCoordinates(text: String): Pair<Double, Double>? {
 }
 
 @DrawableRes
-internal fun iconFor(code: Int): Int = when (code) {
-    0 -> R.drawable.weather_clear
-    1, 2 -> R.drawable.weather_partly
+/** At night (Open-Meteo `is_day` = 0) clear and partly cloudy show the moon instead of the sun. */
+internal fun iconFor(code: Int, isDay: Boolean = true): Int = when (code) {
+    0 -> if (isDay) R.drawable.weather_clear else R.drawable.weather_clear_night
+    1, 2 -> if (isDay) R.drawable.weather_partly else R.drawable.weather_partly_night
     3 -> R.drawable.weather_cloudy
     45, 48 -> R.drawable.weather_fog
     51, 53, 55, 56, 57, 61, 63, 65, 66, 67, 80, 81, 82 -> R.drawable.weather_rain

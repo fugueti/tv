@@ -34,20 +34,26 @@ to the TV program guide. `SHA256SUMS.txt` in each
 
 ## Features
 
-- **Home screen:** the Fugueti illustration (or a solid color, your own image, or a tint that
-  follows the focused app), voice search, Inputs, Sleep timer, clock and weather.
-- **App grid:** TV apps in install order. Long press an app to dim the screen and open its menu:
-  open, move, hide, app info or uninstall. Regular phone apps stay hidden until you turn them on
+- **Home screen:** a Google TV-style top bar with profile, Inputs, Timer, Fugueti settings,
+  search, clock and weather. Wallpaper: solid color (black by default), the Fugueti illustration,
+  a Live sky that follows the time of day, or your own image.
+- **App grid:** TV apps in install order, as banners in 8 columns or round icons. Long press an
+  app to open its menu: move, hide, app info or uninstall. Regular phone apps stay hidden until you turn them on
   in *Fugueti → Apps*.
 
   <img alt="Long-press menu on an app" src="docs/screenshot-menu.webp" width="480px">
 - **Clock:** thin, light, regular or bold; small, medium or large; optional date below or beside
-  it; 12-hour, 24-hour or the system setting; `:`, space or `·` separator; optional seconds
+  it; 12-hour, 24-hour or the system setting; `:`, space or `·` separator
   (*Fugueti → Clock & Weather → Clock layout*).
+- **Spotlight:** up to three movies or series you are already watching, with art and details,
+  at the top of the home screen; Resume plays it, the X hides that series for 30 days
+  (*Fugueti → Suggestions → Spotlight*).
 - **Google TV rows:** *Continue watching* and each app's channels (Stremio, YouTube, Netflix…).
-  Long press a poster to move or remove its row; bring rows back in *Fugueti → Rows*.
-- **No ads by default:** promotional channels (Sony Select, Google Apps Spotlight, TCL Selected,
-  Google Play Movies storefronts) stay hidden unless you turn them on.
+  Long press a poster to move or remove its row; turn each source on or off in
+  *Fugueti → Suggestions → Sources*, hide the rows and keep only the Spotlight, or put them above
+  the apps in *Suggestions → Rows*.
+- **No ads of its own:** Fugueti adds nothing; every row an app publishes (including Sony Select
+  or TCL Selected) can be turned off in *Sources*.
 - **Manufacturer menus:** Inputs and Sleep open the TV's own source list and sleep timer on TCL
   and Sony sets, with standard Android fallbacks elsewhere.
 - **Weather** from [Open-Meteo](https://open-meteo.com/), in five layouts with a live preview:
@@ -64,6 +70,9 @@ to the TV program guide. `SHA256SUMS.txt` in each
   approximate location comes from your IP address through [ipwho.is](https://ipwho.is/). Weather
   can be turned off in *Fugueti → Clock & Weather*.
 - Row posters are loaded from the image addresses the apps themselves publish.
+- Spotlight looks up the titles you are watching on Cinemeta (`v3-cinemeta.strem.io`, Stremio's
+  public metadata service) to get their art and details. Turn it off in
+  *Fugueti → Suggestions → Spotlight*.
 - Fugueti TV hides itself from other launchers' app lists while it is the default home screen.
 
 ## Build

@@ -1,0 +1,6 @@
+# Baseline Profile for Fugueti TV: AOT-compile all of the launcher's own code. Compose, Coil and
+# the other libraries ship their own profiles, merged by AGP into assets/dexopt/baseline.prof.
+# The whole package is small and runs on every home screen draw, so a wildcard is simpler than a
+# generated profile and covers code paths a recorded journey would miss (menus, spotlight).
+HSPLapp/fugueti/launcher/tv/**;->**(**)**
+Lapp/fugueti/launcher/tv/**;

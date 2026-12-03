@@ -1,4 +1,4 @@
 <resources>
-    <color name="fugueti_background">#FF0E1116</color>
-    <color name="fugueti_primary">#FFFF8A3D</color>
+    <!-- Same values as ui/theme/Theme.kt (palette from the Fugueti logo). -->
+    <color name="fugueti_background">#FF060F18</color>
 </resources>
