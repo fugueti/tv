@@ -88,11 +88,18 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
-        syncLauncherEntry()
         viewModel.refreshChannels()
         viewModel.onScreenResumed()
-        // The account may have been removed in TV Settings meanwhile.
-        viewModel.uiState.value.settings.profileAccount?.let { if (!system.hasAccount(it)) viewModel.setProfileAccount(null) }
+        // Package and account lookups are IPC calls: off the main thread, so they do not delay
+        // the first frame when returning Home.
+        val account = viewModel.uiState.value.settings.profileAccount
+        lifecycleScope.launch(Dispatchers.IO) {
+            syncLauncherEntry()
+            // The account may have been removed in TV Settings meanwhile.
+            if (account != null && !system.hasAccount(account)) withContext(Dispatchers.Main) {
+                if (viewModel.uiState.value.settings.profileAccount == account) viewModel.setProfileAccount(null)
+            }
+        }
     }
 
     /**

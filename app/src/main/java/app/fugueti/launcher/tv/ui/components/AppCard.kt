@@ -1,6 +1,36 @@
 package app.fugueti.launcher.tv.ui.components
 
-import androidx.compose.foundation.BorderStroke
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
+import androidx.compose.foundation.focusable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.drawOutline
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.onLongClick
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.Dp
+import androidx.tv.material3.LocalContentColor
+import androidx.tv.material3.contentColorFor
+import kotlinx.coroutines.launch
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -24,9 +54,6 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.tv.material3.Border
-import androidx.tv.material3.Card
-import androidx.tv.material3.CardDefaults
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import app.fugueti.launcher.tv.data.AppImage
@@ -57,23 +84,18 @@ fun TileCard(
     lifted: Boolean = false,
     content: @Composable BoxScope.() -> Unit,
 ) {
-    Card(
+    FocusCard(
         onClick = onClick,
         onLongClick = onLongClick,
         modifier = modifier.aspectRatio(16f / 9f),
-        shape = CardDefaults.shape(TileShape),
+        shape = TileShape,
         // Google TV style: small banners that grow a lot on focus.
-        scale = CardDefaults.scale(focusedScale = if (lifted) 1.28f else 1.2f),
-        border = CardDefaults.border(
-            focusedBorder = Border(
-                BorderStroke(if (lifted) 3.dp else 2.dp, if (lifted) MaterialTheme.colorScheme.primary else Color.White),
-                shape = TileShape,
-            ),
-        ),
-        colors = CardDefaults.colors(containerColor = containerColor, focusedContainerColor = containerColor),
-    ) {
-        Box(Modifier.fillMaxSize(), content = content)
-    }
+        focusedScale = if (lifted) 1.28f else 1.2f,
+        borderWidth = if (lifted) 3.dp else 2.dp,
+        borderColor = if (lifted) MaterialTheme.colorScheme.primary else Color.White,
+        containerColor = containerColor,
+        content = content,
+    )
 }
 
 /** Round app tile (Google TV style): the circle is baked into the bitmap, the card adds zoom and ring. */
@@ -86,23 +108,108 @@ fun RoundTileCard(
     lifted: Boolean = false,
     content: @Composable BoxScope.() -> Unit,
 ) {
-    Card(
+    FocusCard(
         onClick = onClick,
         onLongClick = onLongClick,
         modifier = modifier.aspectRatio(1f),
-        shape = CardDefaults.shape(CircleShape),
-        scale = CardDefaults.scale(focusedScale = if (lifted) 1.18f else 1.1f),
-        border = CardDefaults.border(
-            focusedBorder = Border(
-                BorderStroke(if (lifted) 4.dp else 3.dp, if (lifted) MaterialTheme.colorScheme.primary else Color.White),
-                shape = CircleShape,
-            ),
-        ),
-        colors = CardDefaults.colors(containerColor = containerColor, focusedContainerColor = containerColor),
+        shape = CircleShape,
+        focusedScale = if (lifted) 1.18f else 1.1f,
+        borderWidth = if (lifted) 4.dp else 3.dp,
+        borderColor = if (lifted) MaterialTheme.colorScheme.primary else Color.White,
+        containerColor = containerColor,
+        content = content,
+    )
+}
+
+/**
+ * Focusable card: zoom and border on focus, OK to click, OK held to long-click.
+ *
+ * Replaces tv-material's Card in the grid and rows. That Card reads its focus state and an
+ * animated z-index in composition, so every focus move recomposed both cards on every frame of
+ * the animation (most of the main thread's time per key press on a 900 MHz TV). Here focus only
+ * starts an animation read in the layer and draw phases: moving focus recomposes nothing.
+ */
+@Composable
+fun FocusCard(
+    onClick: () -> Unit,
+    shape: Shape,
+    focusedScale: Float,
+    borderWidth: Dp,
+    borderColor: Color,
+    containerColor: Color,
+    modifier: Modifier = Modifier,
+    onLongClick: (() -> Unit)? = null,
+    contentColor: Color = contentColorFor(containerColor),
+    content: @Composable BoxScope.() -> Unit,
+) {
+    val scope = rememberCoroutineScope()
+    val scale = remember { Animatable(1f) }
+    val focused = remember { mutableStateOf(false) }
+    val target by rememberUpdatedState(focusedScale)
+    val click by rememberUpdatedState(onClick)
+    val longClick by rememberUpdatedState(onLongClick)
+    // Move mode changes the zoom of the focused card.
+    LaunchedEffect(focusedScale) { if (focused.value) scale.animateTo(focusedScale, ZoomIn) }
+    // [0]: OK went down on this card; [1]: its long press already fired (no click on release).
+    val keys = remember { BooleanArray(2) }
+    Box(
+        modifier
+            .onFocusChanged { f ->
+                if (f.isFocused == focused.value) return@onFocusChanged
+                focused.value = f.isFocused
+                if (!f.isFocused) keys[0] = false
+                scope.launch { scale.animateTo(if (f.isFocused) target else 1f, if (f.isFocused) ZoomIn else ZoomOut) }
+            }
+            .onKeyEvent { e ->
+                if (e.key != Key.DirectionCenter && e.key != Key.Enter && e.key != Key.NumPadEnter) return@onKeyEvent false
+                val native = e.nativeKeyEvent
+                when (native.action) {
+                    android.view.KeyEvent.ACTION_DOWN -> {
+                        if (native.repeatCount == 0) { keys[0] = true; keys[1] = false }
+                        else if (keys[0] && !keys[1] && longClick != null) { keys[1] = true; longClick?.invoke() }
+                    }
+                    android.view.KeyEvent.ACTION_UP -> {
+                        // Only a press that started here: the release of the key that opened Home is not a click.
+                        if (keys[0] && !keys[1]) click()
+                        keys[0] = false
+                    }
+                }
+                true
+            }
+            .semantics {
+                role = Role.Button
+                onClick { click(); true }
+                if (onLongClick != null) onLongClick { longClick?.invoke(); true }
+            }
+            .focusable()
+            .graphicsLayer {
+                scaleX = scale.value
+                scaleY = scale.value
+                this.shape = shape
+                clip = true
+            }
+            .drawWithContent {
+                drawContent()
+                if (focused.value) {
+                    // Inside the edge (the layer clips): inset by half the stroke.
+                    val w = borderWidth.toPx()
+                    translate(w / 2, w / 2) {
+                        val outline = shape.createOutline(Size(size.width - w, size.height - w), layoutDirection, this)
+                        drawOutline(outline, borderColor, style = Stroke(w))
+                    }
+                }
+            }
+            .background(containerColor),
+        propagateMinConstraints = true,
     ) {
-        Box(Modifier.fillMaxSize(), content = content)
+        CompositionLocalProvider(LocalContentColor provides contentColor) { content() }
     }
 }
+
+// tv-material's own zoom timing (SurfaceScale): 300 ms in, 500 ms out, its enter easing.
+private val ZoomEasing = CubicBezierEasing(0f, 0f, 0.2f, 1f)
+private val ZoomIn = tween<Float>(durationMillis = 300, easing = ZoomEasing)
+private val ZoomOut = tween<Float>(durationMillis = 500, easing = ZoomEasing)
 
 /** The app's icon as a circle (see AppImageLoader.loadRound); its name until it loads. */
 @Composable

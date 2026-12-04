@@ -1,6 +1,5 @@
 package app.fugueti.launcher.tv.ui.home
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -42,10 +41,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.foundation.background
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.tv.material3.Border
-import androidx.tv.material3.Card
-import androidx.tv.material3.CardDefaults
 import androidx.tv.material3.MaterialTheme
+import app.fugueti.launcher.tv.ui.components.FocusCard
 import androidx.tv.material3.Text
 import app.fugueti.launcher.tv.data.TvProgram
 import app.fugueti.launcher.tv.data.TvRow
@@ -158,7 +155,7 @@ private fun ProgramCard(
             }
     }
     Box {
-        Card(
+        FocusCard(
             onClick = { if (!rowMoving) onOpen() },
             onLongClick = { if (!rowMoving) onOpenMenu() },
             modifier = Modifier
@@ -180,15 +177,11 @@ private fun ProgramCard(
                         else -> false
                     }
                 },
-            shape = CardDefaults.shape(CardShape),
-            scale = CardDefaults.scale(focusedScale = 1.1f),
-            border = CardDefaults.border(
-                focusedBorder = Border(
-                    BorderStroke(3.dp, if (rowMoving) MaterialTheme.colorScheme.primary else Color.White),
-                    shape = CardShape,
-                ),
-            ),
-            colors = CardDefaults.colors(containerColor = Color(0xFF1C2E3E), focusedContainerColor = Color(0xFF1C2E3E)),
+            shape = CardShape,
+            focusedScale = 1.1f,
+            borderWidth = 3.dp,
+            borderColor = if (rowMoving) MaterialTheme.colorScheme.primary else Color.White,
+            containerColor = Color(0xFF1C2E3E),
         ) {
             poster()
         }

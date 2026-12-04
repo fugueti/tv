@@ -20,6 +20,8 @@ import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -37,6 +39,9 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.focusGroup
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.filter
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -55,6 +60,7 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.foundation.layout.offset
 import androidx.compose.ui.zIndex
@@ -118,15 +124,20 @@ fun HomeScreen(
     val scope = rememberCoroutineScope()
     val focusManager = LocalFocusManager.current
 
-    // The settings panel traps focus; the request is served only after it closes.
-    var homeFocusRequests by remember { mutableIntStateOf(0) }
+    // The settings panel traps focus; the request is served only after it closes. The count is
+    // read inside the effect, not as its key: a request (every HOME press) recomposed the whole
+    // home screen, in the first frame after returning from an app.
+    val homeFocusRequests = remember { mutableIntStateOf(0) }
     fun focusHome() {
-        homeFocusRequests++
+        homeFocusRequests.intValue++
     }
-    LaunchedEffect(homeFocusRequests, settingsStack.isEmpty()) {
-        if (homeFocusRequests > 0 && settingsStack.isEmpty()) {
+    val focusRow by rememberUpdatedState(suggestionsFirst)
+    val settingsClosed = settingsStack.isEmpty()
+    LaunchedEffect(settingsClosed) {
+        if (!settingsClosed) return@LaunchedEffect
+        snapshotFlow { homeFocusRequests.intValue }.filter { it > 0 }.collectLatest {
             withFrameNanos { }
-            runCatching { (if (suggestionsFirst) firstRow else firstTile).requestFocus() }
+            runCatching { (if (focusRow) firstRow else firstTile).requestFocus() }
             // Focusing the first app scrolls just enough to show it; show the highlight above too.
             withFrameNanos { }
             gridState.scrollToItem(0)
@@ -485,7 +496,8 @@ private fun AppTile(
             content()
         }
         // Banners: the focused app's name under the grown card (like Google TV's Favorite Apps).
-        if (focused && !round && !menuOpen) Text(
+        // Always composed, shown through the layer's alpha: a focus move changes no composition.
+        if (!round && !menuOpen) Text(
             app.label,
             fontSize = 13.sp,
             color = Color.White,
@@ -495,7 +507,8 @@ private fun AppTile(
                 .align(Alignment.BottomCenter)
                 .wrapContentSize(unbounded = true)
                 .offset(y = 24.dp)
-                .zIndex(1f),
+                .zIndex(1f)
+                .graphicsLayer { alpha = if (focused) 1f else 0f },
         )
         if (menuOpen) {
             AppMenu(
@@ -535,11 +548,21 @@ private fun FeaturedBackdrop(
     // "Off screen" = its item scrolled out; focusing the apps nudges the grid a few dp, which
     // must not stop the rotation.
     val heroOffScreen by remember { derivedStateOf { gridState.firstVisibleItemIndex > 0 } }
-    LaunchedEffect(featured.size, heroOffScreen, heroFocused.value, settingsOpen, lastInput.intValue) {
+    val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
+    LaunchedEffect(featured.size, heroOffScreen, heroFocused.value, settingsOpen, lifecycle) {
         if (featured.size < 2 || heroOffScreen || heroFocused.value || settingsOpen) return@LaunchedEffect
-        repeat(FEATURED_IDLE_ROTATIONS) {
-            delay(10_000)
-            index.intValue = (index.intValue + 1) % featured.size
+        // Only while the home screen is in front: rotating behind another app switched the item
+        // (new art decoded, a fade out and in, new text laid out) right as the user came back.
+        // Back on the screen, the next rotation is 10 s away again.
+        lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.RESUMED) {
+            // Key presses read here, in the effect: as a key of the effect they recomposed this
+            // composable (and the wallpaper) on every press.
+            snapshotFlow { lastInput.intValue }.collectLatest {
+                repeat(FEATURED_IDLE_ROTATIONS) {
+                    delay(10_000)
+                    index.intValue = (index.intValue + 1) % featured.size
+                }
+            }
         }
     }
     val current = featured.getOrNull(index.intValue % featured.size.coerceAtLeast(1))
