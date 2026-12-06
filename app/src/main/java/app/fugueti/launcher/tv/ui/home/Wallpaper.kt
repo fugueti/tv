@@ -17,6 +17,7 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Size
@@ -50,7 +51,7 @@ import kotlinx.coroutines.withTimeoutOrNull
  * one draw pass: the image and the top scrim (only over the top 30% where it is visible).
  */
 @Composable
-fun Wallpaper(settings: LauncherSettings, customFile: File, featuredArt: ImageBitmap? = null) {
+fun Wallpaper(settings: LauncherSettings, customFile: File, featuredArt: ImageBitmap? = null, dimPlugin: Boolean = false) {
     val context = LocalContext.current
     val screenWidth = remember(context) { context.resources.displayMetrics.widthPixels }
     val custom by produceState<ImageBitmap?>(null, settings.wallpaperBase, settings.customWallpaperVersion) {
@@ -93,6 +94,13 @@ fun Wallpaper(settings: LauncherSettings, customFile: File, featuredArt: ImageBi
         if (shown != null) alpha.animateTo(1f, tween(FEATURED_DIP_MS, easing = FastOutSlowInEasing))
     }
 
+    // A plugin's art has its title, synopsis and logos baked in: below the top it would mix with
+    // the rows' titles, so it darkens while the user is down in the apps and rows.
+    val dim by animateFloatAsState(
+        if (dimPlugin && settings.wallpaperBase == WallpaperBase.PLUGIN) PLUGIN_DIM else 0f,
+        tween(PLUGIN_DIM_MS), label = "pluginDim",
+    )
+
     Spacer(
         Modifier.fillMaxSize().drawBehind {
             val current = shown
@@ -105,6 +113,7 @@ fun Wallpaper(settings: LauncherSettings, customFile: File, featuredArt: ImageBi
                 drawCropped(current, alpha = t)
                 return@drawBehind
             }
+            if (dim > 0f) drawRect(Color.Black.copy(alpha = dim))
             // Top scrim so the clock and icons stay legible on any background.
             val scrimHeight = size.height * 0.3f
             drawRect(
@@ -241,3 +250,6 @@ private fun rememberPluginWallpaper(
 private const val PLUGIN_ROTATE_MS = 30_000L
 private const val PLUGIN_RETRY_MS = 15_000L
 private const val PLUGIN_REFRESH_MS = 30 * 60_000L
+
+private const val PLUGIN_DIM = 0.75f
+private const val PLUGIN_DIM_MS = 300

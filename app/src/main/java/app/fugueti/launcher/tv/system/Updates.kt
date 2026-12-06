@@ -65,6 +65,8 @@ sealed interface UpdateState {
 object Updates {
     private const val TAG = "FuguetiUpdates"
     private const val LATEST_URL = "https://api.github.com/repos/fugueti/tv/releases/latest"
+    private const val SITE_LATEST_URL = "https://github.com/fugueti/tv/releases/latest"
+    private const val SITE_DOWNLOAD_URL = "https://github.com/fugueti/tv/releases/download"
     private const val APK_SUFFIX = ".release.apk"
 
     private val CHECK_TIME: LocalTime = LocalTime.of(10, 0)
@@ -153,7 +155,7 @@ object Updates {
     private suspend fun check(context: Context, showProgress: Boolean) = mutex.withLock {
         if (showProgress) _state.value = UpdateState.Checking
         try {
-            val update = fetchLatest(currentVersion(context))
+            val update = fetchLatest(context, currentVersion(context))
             prefs(context).edit().putLong(KEY_LAST_CHECK, System.currentTimeMillis()).apply()
             store(context, update)
             _available.value = update
@@ -165,7 +167,23 @@ object Updates {
         }
     }
 
-    private fun fetchLatest(current: String): FoundUpdate? {
+    /**
+     * The API first (it also says whether the release is a pre-release). Unauthenticated it allows
+     * 60 calls an hour per IP, shared by every device at home or behind a carrier's NAT; when it
+     * refuses (403/429) or fails, [fetchLatestFromSite] reads the same release from github.com.
+     */
+    private fun fetchLatest(context: Context, current: String): FoundUpdate? {
+        if (!forceSiteFallback(context)) {
+            try {
+                return fetchLatestFromApi(current)
+            } catch (e: Exception) {
+                Log.w(TAG, "Release API failed, trying github.com: $e")
+            }
+        }
+        return fetchLatestFromSite(current)
+    }
+
+    private fun fetchLatestFromApi(current: String): FoundUpdate? {
         val connection = (URL(LATEST_URL).openConnection() as HttpURLConnection).apply {
             connectTimeout = 15_000
             readTimeout = 15_000
@@ -178,6 +196,64 @@ object Updates {
             connection.disconnect()
         }
         return parseRelease(body, current)
+    }
+
+    /**
+     * Without the API: /releases/latest redirects to the tag of the release marked "Latest" (never a
+     * pre-release), and the APK and its SHA256SUMS.txt are release assets under that tag.
+     */
+    private fun fetchLatestFromSite(current: String): FoundUpdate? {
+        val connection = (URL(SITE_LATEST_URL).openConnection() as HttpURLConnection).apply {
+            connectTimeout = 15_000
+            readTimeout = 15_000
+            instanceFollowRedirects = false
+        }
+        val location = try {
+            if (connection.responseCode !in 300..399) error("HTTP ${connection.responseCode}")
+            connection.getHeaderField("Location") ?: error("no redirect")
+        } finally {
+            connection.disconnect()
+        }
+        val tag = tagFromLocation(location) ?: error("no tag in $location")
+        if (!AppVersion.isNewer(tag, current)) return null
+        val version = tag.removePrefix("v")
+        val apk = "FuguetiTV-$version$APK_SUFFIX"
+        // Without the API's digest the checksum file is required: no unverified APK is installed.
+        val sums = readText("$SITE_DOWNLOAD_URL/$tag/SHA256SUMS.txt")
+        val sha = shaFromSums(sums, apk) ?: error("$apk not in SHA256SUMS.txt")
+        return FoundUpdate(version, "$SITE_DOWNLOAD_URL/$tag/$apk", sha)
+    }
+
+    private fun readText(url: String): String {
+        val connection = (URL(url).openConnection() as HttpURLConnection).apply {
+            connectTimeout = 15_000
+            readTimeout = 15_000
+            instanceFollowRedirects = true
+        }
+        return try {
+            if (connection.responseCode != 200) error("HTTP ${connection.responseCode}")
+            connection.inputStream.bufferedReader().use { it.readText() }
+        } finally {
+            connection.disconnect()
+        }
+    }
+
+    /** "…/releases/tag/v0.0.7" → "v0.0.7"; null for anything that is not a vX.Y.Z tag. */
+    fun tagFromLocation(location: String): String? =
+        location.substringAfterLast("/releases/tag/", "").takeIf { AppVersion.parse(it) != null && it.startsWith("v") }
+
+    /** The hash of [file] in a `sha256sum` listing ("<hash>  <name>" or "<hash> *<name>"). */
+    fun shaFromSums(sums: String, file: String): String? = sums.lineSequence()
+        .map { it.trim().split(Regex("\\s+"), limit = 2) }
+        .firstOrNull { it.size == 2 && it[1].removePrefix("*") == file && it[0].matches(Regex("[0-9a-fA-F]{64}")) }
+        ?.get(0)?.lowercase()
+
+    /** Debug builds only: `setprop debug.fugueti.update.site 1` skips the API to test the fallback. */
+    private fun forceSiteFallback(context: Context): Boolean {
+        if (context.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE == 0) return false
+        return runCatching {
+            Class.forName("android.os.SystemProperties").getMethod("get", String::class.java).invoke(null, "debug.fugueti.update.site") == "1"
+        }.getOrDefault(false)
     }
 
     /** The release's APK when its tag is newer than [current]. */

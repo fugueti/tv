@@ -314,9 +314,12 @@ fun HomeScreen(
                         round = round,
                         columns = columns,
                         modifier = (if (index == 0) Modifier.focusRequester(firstTile) else Modifier).then(
-                            // Back on the first row (apps first): bring the spotlight back into view.
-                            if (index < columns && hasFeatured && !suggestionsFirst) Modifier.onFocusChanged { f ->
-                                if (f.isFocused && gridState.firstVisibleItemIndex > 0) scope.launch { gridState.animateScrollToItem(0) }
+                            // Back on the first row (apps first): bring the spotlight (or the plugin's art,
+                            // undimmed) back into view.
+                            if (index < columns && (hasFeatured || pluginBackdrop) && !suggestionsFirst) Modifier.onFocusChanged { f ->
+                                if (f.isFocused && (gridState.firstVisibleItemIndex > 0 || gridState.firstVisibleItemScrollOffset > 0)) {
+                                    scope.launch { gridState.animateScrollToItem(0) }
+                                }
                             } else Modifier,
                         ),
                         onLaunch = { onLaunch(app) },
@@ -576,6 +579,10 @@ private fun FeaturedBackdrop(
     // "Off screen" = its item scrolled out; focusing the apps nudges the grid a few dp, which
     // must not stop the rotation.
     val heroOffScreen by remember { derivedStateOf { gridState.firstVisibleItemIndex > 0 } }
+    // A plugin's art (title, synopsis, logos baked in) darkens as soon as the rows move up into it.
+    val pluginCovered by remember {
+        derivedStateOf { gridState.firstVisibleItemIndex > 0 || gridState.firstVisibleItemScrollOffset > PLUGIN_DIM_SCROLL_PX }
+    }
     val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
     LaunchedEffect(featured.size, heroOffScreen, heroFocused.value, settingsOpen, lifecycle) {
         if (featured.size < 2 || heroOffScreen || heroFocused.value || settingsOpen) return@LaunchedEffect
@@ -611,7 +618,7 @@ private fun FeaturedBackdrop(
         artCache.keys.retainAll(setOfNotNull(current?.background?.path, nextBackground?.path))
     }
     // Scrolled down to the rows, the art fades back to the wallpaper (posters on a plain background).
-    Wallpaper(settings, customFile, featuredArt = if (current != null && !heroOffScreen) art else null)
+    Wallpaper(settings, customFile, featuredArt = if (current != null && !heroOffScreen) art else null, dimPlugin = pluginCovered)
 }
 
 /** Spotlight rotations after the last key press: 30 × 10 s = 5 minutes, then it holds still. */
@@ -626,3 +633,6 @@ private class KeepVisibleSpec(private val fallback: BringIntoViewSpec) : BringIn
 
 /** Empty space where a plugin wallpaper's title art shows (Sofadrop's "Centre left" text fits above the apps). */
 private val PluginGap = 270.dp
+
+/** Rows moved up this far (px) over a plugin's art: it darkens. Focusing the first apps nudges the grid less. */
+private const val PLUGIN_DIM_SCROLL_PX = 48
