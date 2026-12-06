@@ -83,6 +83,9 @@ class SystemActions(private val context: Context) {
     }
 
     /** @return false when the TV has no browser (the UI then shows a QR code). */
+    /** Installed Projectivy wallpaper plugins, for the Wallpaper menu. */
+    fun wallpaperPlugins(): List<PluginWallpapers.Provider> = PluginWallpapers.providers(context)
+
     fun openUrl(url: String): Boolean = startFirstResolvable(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
 
     private fun startStandardTimers(): Boolean {

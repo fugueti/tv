@@ -14,6 +14,12 @@ import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import java.io.File
+import android.util.Base64
+import androidx.datastore.preferences.core.doublePreferencesKey
+import androidx.datastore.preferences.core.floatPreferencesKey
+import kotlinx.coroutines.flow.first
+import org.json.JSONArray
+import org.json.JSONObject
 
 private val Context.launcherPrefs: DataStore<Preferences> by preferencesDataStore(name = "launcher_prefs")
 
@@ -34,10 +40,14 @@ class LauncherPrefs(context: Context) {
                 ?.let { runCatching { WallpaperBase.valueOf(it) }.getOrNull() }
                 ?: defaults.wallpaperBase,
             wallpaperColor = p[WALLPAPER_COLOR] ?: defaults.wallpaperColor,
+            wallpaperPlugin = p[WALLPAPER_PLUGIN],
+            topBar = TopBarLayout.decode(decodeList(p[TOPBAR_PILLS]), decodeList(p[TOPBAR_SHORTCUTS]), p[TOPBAR_HIDDEN].orEmpty(),
+                p[TOPBAR_SIZE], p[TOPBAR_OPACITY], p[TOPBAR_TINT]),
             rowsEnabled = p[ROWS_ENABLED] ?: defaults.rowsEnabled,
             profileAccount = p[PROFILE_ACCOUNT],
             appStyle = enumOr(p[APP_STYLE], defaults.appStyle),
             featuredEnabled = p[FEATURED_ENABLED] ?: defaults.featuredEnabled,
+            featuredCount = p[FEATURED_COUNT] ?: defaults.featuredCount,
             featuredDismissed = activeDismissed(p[FEATURED_DISMISSED].orEmpty(), java.time.LocalDate.now().toEpochDay()),
             suggestionsFirst = p[SUGGESTIONS_FIRST] ?: defaults.suggestionsFirst,
             rowsShown = p[ROWS_SHOWN] ?: defaults.rowsShown,
@@ -86,6 +96,22 @@ class LauncherPrefs(context: Context) {
 
     suspend fun setWallpaperBase(base: WallpaperBase) = edit { it[WALLPAPER_BASE] = base.name }
 
+    suspend fun setTopBar(layout: TopBarLayout) = edit {
+        it[TOPBAR_PILLS] = encodeList(layout.pills.map { p -> p.name })
+        it[TOPBAR_SHORTCUTS] = encodeList(layout.shortcuts.map { i -> i.name })
+        it[TOPBAR_HIDDEN] = layout.hidden.map { i -> i.name }.toSet()
+        it[TOPBAR_SIZE] = layout.size
+        it[TOPBAR_OPACITY] = layout.opacity
+        it[TOPBAR_TINT] = layout.tint.name
+    }
+
+    suspend fun resetTopBar() = edit { listOf(TOPBAR_PILLS, TOPBAR_SHORTCUTS, TOPBAR_HIDDEN, TOPBAR_SIZE, TOPBAR_OPACITY, TOPBAR_TINT).forEach { k -> it.remove(k) } }
+
+    suspend fun setWallpaperPlugin(component: String) = edit {
+        it[WALLPAPER_PLUGIN] = component
+        it[WALLPAPER_BASE] = WallpaperBase.PLUGIN.name
+    }
+
     suspend fun setWallpaperColor(argb: Int) = edit {
         it[WALLPAPER_COLOR] = argb
         it[WALLPAPER_BASE] = WallpaperBase.SOLID.name
@@ -119,14 +145,71 @@ class LauncherPrefs(context: Context) {
         customWallpaperFile.delete()
     }
 
+    /**
+     * Every setting as JSON for a backup file, with the custom wallpaper inlined (Base64). The linked
+     * account stays out: it belongs to this TV.
+     */
+    suspend fun export(): JSONObject {
+        val values = JSONObject()
+        store.data.first().asMap().forEach { (key, value) ->
+            if (key.name in LOCAL_KEYS) return@forEach
+            val (type, v) = when (value) {
+                is Boolean -> "b" to value
+                is Int -> "i" to value
+                is Long -> "l" to value
+                is Float -> "f" to value.toDouble()
+                is Double -> "d" to value
+                is String -> "s" to value
+                is Set<*> -> "ss" to JSONArray(value.map { it.toString() })
+                else -> return@forEach
+            }
+            values.put(key.name, JSONObject().put("t", type).put("v", v))
+        }
+        return JSONObject().put("format", BACKUP_FORMAT).put("version", 1).put("created", System.currentTimeMillis())
+            .put("settings", values)
+            .apply {
+                if (customWallpaperFile.exists()) put("wallpaper", Base64.encodeToString(customWallpaperFile.readBytes(), Base64.NO_WRAP))
+            }
+    }
+
+    /** Replaces every setting (but the linked account) with a backup from [export]; false if it is not one. */
+    suspend fun import(json: JSONObject): Boolean {
+        if (json.optString("format") != BACKUP_FORMAT) return false
+        val values = json.getJSONObject("settings")
+        json.optString("wallpaper").takeIf { it.isNotEmpty() }
+            ?.let { customWallpaperFile.writeBytes(Base64.decode(it, Base64.DEFAULT)) }
+            ?: customWallpaperFile.delete()
+        store.edit { p ->
+            p.asMap().keys.filter { it.name !in LOCAL_KEYS }.forEach { p.remove(it) }
+            values.keys().forEach { name ->
+                if (name in LOCAL_KEYS) return@forEach
+                val e = values.getJSONObject(name)
+                when (e.getString("t")) {
+                    "b" -> p[booleanPreferencesKey(name)] = e.getBoolean("v")
+                    "i" -> p[intPreferencesKey(name)] = e.getInt("v")
+                    "l" -> p[longPreferencesKey(name)] = e.getLong("v")
+                    "f" -> p[floatPreferencesKey(name)] = e.getDouble("v").toFloat()
+                    "d" -> p[doublePreferencesKey(name)] = e.getDouble("v")
+                    "s" -> p[stringPreferencesKey(name)] = e.getString("v")
+                    "ss" -> p[stringSetPreferencesKey(name)] = e.getJSONArray("v").let { a -> (0 until a.length()).map(a::getString).toSet() }
+                }
+            }
+            // New version: the home screen reloads the wallpaper image.
+            p[CUSTOM_VERSION] = System.currentTimeMillis()
+        }
+        return true
+    }
+
     suspend fun setFeaturedEnabled(enabled: Boolean) = edit { it[FEATURED_ENABLED] = enabled }
+
+    suspend fun setFeaturedCount(count: Int) = edit { it[FEATURED_COUNT] = count }
     suspend fun setSuggestionsFirst(first: Boolean) = edit { it[SUGGESTIONS_FIRST] = first }
 
     suspend fun setRowsShown(shown: Boolean) = edit { it[ROWS_SHOWN] = shown }
     /** Brings every dismissed series back to the spotlight. */
     /** Suggestions back to install defaults: switches, Spotlight dismissals, rows' order and sources. */
     suspend fun resetSuggestions() = edit {
-        listOf(ROWS_ENABLED, ROWS_SHOWN, SUGGESTIONS_FIRST, FEATURED_ENABLED, FEATURED_DISMISSED, ROW_ORDER, REMOVED_ROWS).forEach { k -> it.remove(k) }
+        listOf(ROWS_ENABLED, ROWS_SHOWN, SUGGESTIONS_FIRST, FEATURED_ENABLED, FEATURED_COUNT, FEATURED_DISMISSED, ROW_ORDER, REMOVED_ROWS).forEach { k -> it.remove(k) }
     }
 
     suspend fun restoreFeatured() = edit { it.remove(FEATURED_DISMISSED) }
@@ -154,10 +237,21 @@ class LauncherPrefs(context: Context) {
         val ORDER = stringPreferencesKey("app_order")
         val WALLPAPER_BASE = stringPreferencesKey("wallpaper_base")
         val WALLPAPER_COLOR = intPreferencesKey("wallpaper_color")
+        val WALLPAPER_PLUGIN = stringPreferencesKey("wallpaper_plugin")
+        val TOPBAR_PILLS = stringPreferencesKey("topbar_pills")
+        val TOPBAR_SHORTCUTS = stringPreferencesKey("topbar_shortcuts")
+        val TOPBAR_HIDDEN = stringSetPreferencesKey("topbar_hidden")
+        val TOPBAR_SIZE = intPreferencesKey("topbar_size")
+        val TOPBAR_OPACITY = intPreferencesKey("topbar_opacity")
+        val TOPBAR_TINT = stringPreferencesKey("topbar_tint")
         val ROWS_ENABLED = booleanPreferencesKey("rows_enabled")
         val PROFILE_ACCOUNT = stringPreferencesKey("profile_account")
+        const val BACKUP_FORMAT = "fugueti-tv-backup"
+        /** Kept out of backups: tied to this TV. */
+        val LOCAL_KEYS = setOf("profile_account")
         val APP_STYLE = stringPreferencesKey("app_style")
         val FEATURED_ENABLED = booleanPreferencesKey("featured_enabled")
+        val FEATURED_COUNT = intPreferencesKey("featured_count")
         val FEATURED_DISMISSED = stringSetPreferencesKey("featured_dismissed")
         val SUGGESTIONS_FIRST = booleanPreferencesKey("suggestions_first")
         val ROWS_SHOWN = booleanPreferencesKey("rows_shown")

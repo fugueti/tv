@@ -34,7 +34,7 @@ data class Featured(
 )
 
 /**
- * Picks up to [MAX] items from Continue watching once a day and caches their art locally:
+ * Picks up to [COUNTS] max items from Continue watching once a day and caches their art locally:
  * - Stremio links carry the IMDb id → exact art and details from Cinemeta (Stremio's public
  *   metadata service, no key);
  * - other apps → Cinemeta searched by title; without a match, the app's own poster.
@@ -50,7 +50,7 @@ class FeaturedRepository(context: Context) {
     /** Cached highlights when they are from today and still in Continue watching; refreshed otherwise. */
     suspend fun featured(watchNext: List<TvProgram>): List<Featured> = lock.withLock {
         withContext(Dispatchers.IO) {
-            val candidates = watchNext.take(MAX)
+            val candidates = watchNext.take(COUNTS.max())
             if (candidates.isEmpty()) return@withContext emptyList()
             val cached = read()
             val keys = candidates.map(::keyOf)
@@ -192,17 +192,18 @@ class FeaturedRepository(context: Context) {
     }
 
     companion object {
-        const val MAX = 3
+        /** Spotlight sizes offered in Suggestions; 3 is the default. */
+        val COUNTS = listOf(3, 5, 10)
 
         /** Cache key of one item: its art files are named after it. */
         fun keyOf(p: TvProgram) = "${p.packageName}:${p.title}".hashCode().toUInt().toString(16)
 
         /**
-         * Up to [MAX] movies/series for the highlight. YouTube videos stay out. Continue watching
+         * Up to [max] movies/series for the highlight. YouTube videos stay out. Continue watching
          * comes first, then the apps' rows (e.g. "Stremio: Continue Watching"), taken one per app
          * before any app repeats so the highlight spreads across apps.
          */
-        fun pick(rows: List<TvRow>, dismissed: Set<String> = emptySet()): List<TvProgram> {
+        fun pick(rows: List<TvRow>, dismissed: Set<String> = emptySet(), max: Int = COUNTS.first()): List<TvProgram> {
             // App rows only when they are the app's own "continue watching": other rows are often
             // promos (Netflix sign-up, TCL Channel news), and the highlight carries no ads.
             val ordered = rows.filter { it.key == ChannelRepository.WATCH_NEXT_KEY || RESUME.containsMatchIn(it.title) }
@@ -212,8 +213,8 @@ class FeaturedRepository(context: Context) {
                 .distinctBy { cleanTitle(it.title).lowercase() }
             val byApp = ordered.groupBy { it.packageName }.values.map { it.iterator() }
             val out = mutableListOf<TvProgram>()
-            while (out.size < MAX && byApp.any { it.hasNext() }) {
-                for (it in byApp) if (out.size < MAX && it.hasNext()) out += it.next()
+            while (out.size < max && byApp.any { it.hasNext() }) {
+                for (it in byApp) if (out.size < max && it.hasNext()) out += it.next()
             }
             return out
         }

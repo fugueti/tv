@@ -32,7 +32,7 @@ data class ClockStyle(
 )
 
 /** LIVE: "I See Stars" with the live sky (day/night); PICTURE: the same artwork, still. */
-enum class WallpaperBase { LIVE, PICTURE, SOLID, CUSTOM }
+enum class WallpaperBase { LIVE, PICTURE, SOLID, CUSTOM, PLUGIN }
 
 /** How apps show in the grid: the TV banner (16:9) or the round icon (Google TV style). */
 enum class AppStyle { BANNER, ROUND }
@@ -84,6 +84,10 @@ data class LauncherSettings(
     /** Solid black by default: the cheapest background for slow TVs. */
     val wallpaperBase: WallpaperBase = WallpaperBase.SOLID,
     val wallpaperColor: Int = 0xFF000000.toInt(),
+    /** With [WallpaperBase.PLUGIN]: the chosen plugin service (ComponentName.flattenToString). */
+    val wallpaperPlugin: String? = null,
+    /** Order of the top bar's pills and shortcuts, and what is hidden there. */
+    val topBar: TopBarLayout = TopBarLayout(),
     /** Changes with every custom image picked, so the file is reloaded. */
     val customWallpaperVersion: Long = 0L,
     /** Master switch for channel rows and Continue watching (off: nothing is read from the TvProvider). */
@@ -104,6 +108,8 @@ data class LauncherSettings(
     val appStyle: AppStyle = AppStyle.BANNER,
     /** Highlight at the top from Continue watching (see FeaturedRepository). */
     val featuredEnabled: Boolean = true,
+    /** How many titles the Spotlight rotates through (3, 5 or 10). */
+    val featuredCount: Int = 3,
     /** Suggestion rows above the apps (Google TV order); off = apps first. */
     val suggestionsFirst: Boolean = false,
     /** Channel rows on the home screen; off keeps only the Spotlight. */

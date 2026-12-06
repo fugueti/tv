@@ -24,8 +24,8 @@ android {
         minSdk = 24
         targetSdk = 36
         // versionCode = major * 1_000_000 + minor * 10_000 + patch * 100 (same scheme as Fugueti)
-        versionCode = 500
-        versionName = "0.0.5"
+        versionCode = 600
+        versionName = "0.0.6"
     }
 
     signingConfigs {
@@ -51,6 +51,27 @@ android {
         }
     }
 
+    // github: the APK on GitHub Releases (self-updater). play: the Google Play build: no
+    // self-updater (Play updates it), plus "Set as default home".
+    flavorDimensions += "store"
+    productFlavors {
+        create("github") {
+            dimension = "store"
+            buildConfigField("boolean", "PLAY_STORE", "false")
+        }
+        // Google Play: the Android TV form factor of the Fugueti Launcher listing (same package as
+        // the phone app, its own TV track). Own version line from 1.0.0; versionCode uses the same
+        // scheme and must never collide with the phone's (16.x = 16_000_000+). Built and uploaded
+        // by hand: bundlePlayRelease.
+        create("play") {
+            dimension = "store"
+            applicationId = "app.fugueti.launcher.play"
+            versionName = "1.0.0"
+            versionCode = 1_000_000
+            buildConfigField("boolean", "PLAY_STORE", "true")
+        }
+    }
+
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
@@ -60,6 +81,7 @@ android {
 
     buildFeatures {
         compose = true
+        buildConfig = true
     }
 
     androidResources {
@@ -71,7 +93,9 @@ androidComponents {
     onVariants { variant ->
         variant.outputs.forEach { output ->
             if (output is com.android.build.api.variant.impl.VariantOutputImpl) {
-                output.outputFileName.set("FuguetiTV-${output.versionName.get()}.${variant.buildType}.apk")
+                // GitHub keeps FuguetiTV-x.y.z.release.apk (the updater and fugueti.app/tv/apk look for it).
+                val store = if (variant.flavorName == "play") ".play" else ""
+                output.outputFileName.set("FuguetiTV-${output.versionName.get()}$store.${variant.buildType}.apk")
             }
         }
     }

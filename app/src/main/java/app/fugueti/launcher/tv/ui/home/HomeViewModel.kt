@@ -13,6 +13,7 @@ import app.fugueti.launcher.tv.data.LauncherPrefs
 import app.fugueti.launcher.tv.data.TvRow
 import app.fugueti.launcher.tv.data.WindUnit
 import app.fugueti.launcher.tv.data.WallpaperBase
+import app.fugueti.launcher.tv.data.TopBarLayout
 import app.fugueti.launcher.tv.data.Weather
 import app.fugueti.launcher.tv.data.WeatherRepository
 import app.fugueti.launcher.tv.data.moveItem
@@ -96,7 +97,7 @@ class HomeViewModel(
         combine(
             prefs.settings.map { it.rowsEnabled && it.featuredEnabled }.distinctUntilChanged(),
             // Only rows the user left on in Suggestions, minus the items they cleared.
-            combine(channels, prefs.settings) { ch, s -> FeaturedRepository.pick(ch.rows.filter { s.isRowVisible(it) }, s.featuredDismissed) }
+            combine(channels, prefs.settings) { ch, s -> FeaturedRepository.pick(ch.rows.filter { s.isRowVisible(it) }, s.featuredDismissed, s.featuredCount) }
                 .distinctUntilChanged { a, b -> a.map { it.packageName to it.title } == b.map { it.packageName to it.title } },
             merge(flowOf(Unit), screenResumed),
         ) { on, programs, _ -> if (on) programs else emptyList() }
@@ -173,11 +174,15 @@ class HomeViewModel(
 
     fun setVisible(app: InstalledApp, visible: Boolean) = launch { prefs.setVisible(app, visible) }
     fun setWallpaperBase(base: WallpaperBase) = launch { prefs.setWallpaperBase(base) }
+    fun setWallpaperPlugin(component: String) = launch { prefs.setWallpaperPlugin(component) }
+    fun setTopBar(layout: TopBarLayout) = launch { prefs.setTopBar(layout) }
+    fun resetTopBar() = launch { prefs.resetTopBar() }
     fun setWallpaperColor(argb: Int) = launch { prefs.setWallpaperColor(argb) }
     fun setRowsEnabled(enabled: Boolean) = launch { prefs.setRowsEnabled(enabled) }
     fun resetAll() = launch { prefs.resetAll() }
     fun resetSuggestions() = launch { prefs.resetSuggestions() }
     fun setFeaturedEnabled(enabled: Boolean) = launch { prefs.setFeaturedEnabled(enabled) }
+    fun setFeaturedCount(count: Int) = launch { prefs.setFeaturedCount(count) }
     fun setSuggestionsFirst(first: Boolean) = launch { prefs.setSuggestionsFirst(first) }
     fun setRowsShown(shown: Boolean) = launch { prefs.setRowsShown(shown) }
     /** Hides this series from the spotlight for 30 days (the X on the spotlight). */

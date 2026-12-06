@@ -1,5 +1,6 @@
 package app.fugueti.launcher.tv
 
+import app.fugueti.launcher.tv.system.PluginWallpapers
 import android.accounts.Account
 import android.accounts.AccountManager
 import android.content.ActivityNotFoundException
@@ -57,7 +58,8 @@ class MainActivity : ComponentActivity() {
         // Process-wide: the banner cache survives the Activity being destroyed.
         val imageLoader = (application as FuguetiApp).imageLoader
         system = SystemActions(this)
-        Updates.init(this)
+        // Google Play updates the Play build; only the GitHub build checks its releases.
+        if (!BuildConfig.PLAY_STORE) Updates.init(this)
 
         // We are the home screen: Back with nothing open does nothing.
         onBackPressedDispatcher.addCallback(this) { }
@@ -129,6 +131,7 @@ class MainActivity : ComponentActivity() {
     private fun launch(app: InstalledApp) {
         try {
             startActivity(app.launchIntent())
+            PluginWallpapers.onAppLaunched(app.packageName)
         } catch (_: ActivityNotFoundException) {
             toast(getString(R.string.error_launch, app.label))
         } catch (_: SecurityException) {

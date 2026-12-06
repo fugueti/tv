@@ -1,6 +1,18 @@
 package app.fugueti.launcher.tv.ui.settings
 
 import androidx.activity.compose.BackHandler
+import android.net.Uri
+import android.widget.Toast
+import app.fugueti.launcher.tv.system.SettingsBackup
+import kotlinx.coroutines.launch
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.LaunchedEffect
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.lifecycle.compose.LifecycleResumeEffect
+import app.fugueti.launcher.tv.BuildConfig
+import app.fugueti.launcher.tv.system.DefaultHome
 import androidx.annotation.StringRes
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -71,6 +83,12 @@ import androidx.tv.material3.Text
 import app.fugueti.launcher.tv.ui.theme.FuguetiFont
 import app.fugueti.launcher.tv.R
 import app.fugueti.launcher.tv.data.WallpaperBase
+import app.fugueti.launcher.tv.data.TopBarPill
+import kotlin.math.roundToInt
+import app.fugueti.launcher.tv.data.PillTint
+import app.fugueti.launcher.tv.data.FeaturedRepository
+import app.fugueti.launcher.tv.data.TopBarLayout
+import app.fugueti.launcher.tv.data.TopBarItem
 import app.fugueti.launcher.tv.data.WallpaperColors
 import app.fugueti.launcher.tv.data.WindUnit
 import app.fugueti.launcher.tv.data.ClockLayout
@@ -113,9 +131,16 @@ sealed interface SettingsRoute {
     data object About : SettingsRoute
     data object Donate : SettingsRoute
     data object Reset : SettingsRoute
+    data object Backup : SettingsRoute
+    data class BackupRestore(val uri: String, val name: String, val modified: Long) : SettingsRoute
     data object Featured : SettingsRoute
     data object RowLayout : SettingsRoute
     data object Sources : SettingsRoute
+    data object TopBar : SettingsRoute
+    /** One top bar entry: an item, or the shortcuts pill as a whole ([item] null). */
+    data class TopBarEdit(val item: TopBarItem?) : SettingsRoute
+    data object TopBarLook : SettingsRoute
+    data object TopBarColor : SettingsRoute
     data class Qr(val title: String, val text: String, @StringRes val hint: Int) : SettingsRoute
 }
 
@@ -155,6 +180,14 @@ fun SettingsPanel(
     // Solid: the focused tile's color (null = the "#" tile), named in the caption under the grid.
     var colorFocus by remember { mutableStateOf<Int?>(null) }
     var layoutPreview by remember { mutableStateOf(state.settings.clockLayout) }
+    // Backup files in Download/Fugueti, read again after each new backup.
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var backupTick by remember { mutableIntStateOf(0) }
+    var backups by remember { mutableStateOf<List<SettingsBackup.Entry>>(emptyList()) }
+    LaunchedEffect(route == SettingsRoute.Backup, backupTick) {
+        if (route == SettingsRoute.Backup) backups = SettingsBackup.list(context)
+    }
 
     // In Donate the QR fills the free area: an opaque backdrop keeps the home screen from competing with it.
     val backdrop = if (route == SettingsRoute.Donate || route == SettingsRoute.ClockLayouts || route == SettingsRoute.ClockStyles) Color(0xFF060F18) else Color.Black.copy(alpha = 0.35f)
@@ -212,6 +245,10 @@ fun SettingsPanel(
                         SettingsRoute.Featured -> featuredItems(state, viewModel)
                         SettingsRoute.RowLayout -> rowLayoutItems(state, viewModel)
                         SettingsRoute.Sources -> sourcesItems(state, viewModel, onRequestChannels)
+                        SettingsRoute.TopBar -> topBarItems(state, viewModel, onNavigate)
+                        is SettingsRoute.TopBarEdit -> topBarEditItems(route.item, state, viewModel)
+                        SettingsRoute.TopBarLook -> topBarLookItems(state, viewModel, onNavigate)
+                        SettingsRoute.TopBarColor -> topBarColorItems(state, viewModel)
                         SettingsRoute.Weather -> weatherItems(state, viewModel, onNavigate)
                         SettingsRoute.Wind -> windItems(state, viewModel)
                         SettingsRoute.Temperature -> temperatureItems(state, viewModel)
@@ -224,6 +261,26 @@ fun SettingsPanel(
                             layoutPreview = ClockLayout.BESIDE
                             onBack()
                         }
+                        SettingsRoute.Backup -> backupItems(backups, onNavigate) {
+                            scope.launch {
+                                val name = SettingsBackup.save(context, viewModel.prefs)
+                                Toast.makeText(context, if (name != null) context.getString(R.string.backup_saved, name) else context.getString(R.string.backup_failed), Toast.LENGTH_LONG).show()
+                                backupTick++
+                            }
+                        }
+                        is SettingsRoute.BackupRestore -> backupRestoreItems(route, onBack, onRestore = {
+                            scope.launch {
+                                val ok = SettingsBackup.restore(context, viewModel.prefs, Uri.parse(route.uri))
+                                Toast.makeText(context, if (ok) R.string.backup_restored else R.string.backup_restore_failed, Toast.LENGTH_LONG).show()
+                                if (ok) onBack()
+                            }
+                        }, onDelete = {
+                            scope.launch {
+                                val ok = SettingsBackup.delete(context, Uri.parse(route.uri))
+                                Toast.makeText(context, if (ok) R.string.backup_deleted else R.string.backup_delete_failed, Toast.LENGTH_SHORT).show()
+                                if (ok) onBack()
+                            }
+                        })
                         SettingsRoute.Donate -> donateItems(onNavigate) { donationPreview = it }
                         is SettingsRoute.Qr -> item { QrView(route) }
                     }
@@ -250,9 +307,15 @@ private fun title(route: SettingsRoute): String = when (route) {
     SettingsRoute.ClockStyles -> stringResource(R.string.clock_style)
     SettingsRoute.About -> stringResource(R.string.settings_about)
     SettingsRoute.Reset -> stringResource(R.string.reset_default)
+    SettingsRoute.Backup -> stringResource(R.string.settings_backup)
+    is SettingsRoute.BackupRestore -> stringResource(R.string.backup_restore)
     SettingsRoute.Featured -> stringResource(R.string.featured_title)
     SettingsRoute.RowLayout -> stringResource(R.string.rows_title)
     SettingsRoute.Sources -> stringResource(R.string.sources_title)
+    SettingsRoute.TopBar -> stringResource(R.string.settings_top_bar)
+    SettingsRoute.TopBarLook -> stringResource(R.string.topbar_look)
+    SettingsRoute.TopBarColor -> stringResource(R.string.topbar_color)
+    is SettingsRoute.TopBarEdit -> stringResource(route.item?.let(::topBarName) ?: R.string.topbar_shortcuts)
     SettingsRoute.Donate -> stringResource(R.string.about_donate)
     is SettingsRoute.Qr -> route.title
 }
@@ -260,10 +323,13 @@ private fun title(route: SettingsRoute): String = when (route) {
 // --- Screens -----------------------------------------------------------------------------------------
 
 private fun LazyListScope.mainItems(onNavigate: (SettingsRoute) -> Unit) {
+    if (BuildConfig.PLAY_STORE) item { DefaultHomeRow(onNavigate) }
     item { SettingRow(R.string.settings_weather, stringResource(R.string.settings_weather_desc), chevron = true) { onNavigate(SettingsRoute.Weather) } }
     item { SettingRow(R.string.settings_apps, stringResource(R.string.settings_apps_desc), chevron = true) { onNavigate(SettingsRoute.Apps) } }
+    item { SettingRow(R.string.settings_top_bar, stringResource(R.string.settings_top_bar_desc), chevron = true) { onNavigate(SettingsRoute.TopBar) } }
     item { SettingRow(R.string.settings_rows, stringResource(R.string.settings_rows_desc), chevron = true) { onNavigate(SettingsRoute.Rows) } }
     item { SettingRow(R.string.settings_wallpaper, stringResource(R.string.settings_wallpaper_desc), chevron = true) { onNavigate(SettingsRoute.Wallpaper) } }
+    item { SettingRow(R.string.settings_backup, stringResource(R.string.settings_backup_desc), chevron = true) { onNavigate(SettingsRoute.Backup) } }
     item { SettingRow(R.string.reset_default, stringResource(R.string.reset_all_desc)) { onNavigate(SettingsRoute.Reset) } }
     item {
         // "Version 0.0.4", or "Update available" when the updater found one (same as the badge).
@@ -273,6 +339,112 @@ private fun LazyListScope.mainItems(onNavigate: (SettingsRoute) -> Unit) {
         else stringResource(R.string.about_version, Updates.currentVersion(context))
         SettingRow(R.string.settings_about, desc) { onNavigate(SettingsRoute.About) }
     }
+}
+
+/**
+ * Top bar: every entry in the bar's order, the shortcuts indented under their pill. OK opens the
+ * entry (show/hide, move); the real bar stays visible left of the panel as a live preview.
+ */
+private fun LazyListScope.topBarItems(state: HomeUiState, viewModel: HomeViewModel, onNavigate: (SettingsRoute) -> Unit) {
+    val layout = state.settings.topBar
+    item(key = "look") {
+        SettingRow(R.string.topbar_look, stringResource(R.string.topbar_look_desc), chevron = true) { onNavigate(SettingsRoute.TopBarLook) }
+    }
+    layout.pills.forEach { pill ->
+        if (pill == TopBarPill.SHORTCUTS) {
+            item(key = "pill-shortcuts") {
+                val names = layout.shownShortcuts.map { stringResource(topBarName(it)) }.joinToString(" · ")
+                SettingRow(R.string.topbar_shortcuts, names, chevron = true) { onNavigate(SettingsRoute.TopBarEdit(null)) }
+            }
+            items(layout.shortcuts, key = { it.name }) { item ->
+                SettingRow(topBarName(item), topBarStatus(layout, item), chevron = true, indent = true) { onNavigate(SettingsRoute.TopBarEdit(item)) }
+            }
+        } else {
+            val item = pill.items.single()
+            item(key = item.name) {
+                SettingRow(topBarName(item), topBarStatus(layout, item), chevron = true) { onNavigate(SettingsRoute.TopBarEdit(item)) }
+            }
+        }
+    }
+    item(key = "reset") {
+        SettingRow(R.string.topbar_reset, stringResource(R.string.topbar_reset_desc), enabled = layout != TopBarLayout()) { viewModel.resetTopBar() }
+    }
+}
+
+/** Pill size, opacity and color: rows cycle on OK like the clock style; the bar on the left updates live. */
+private fun LazyListScope.topBarLookItems(state: HomeUiState, viewModel: HomeViewModel, onNavigate: (SettingsRoute) -> Unit) {
+    val layout = state.settings.topBar
+    item {
+        SettingRow(R.string.clock_size, stringResource(when (layout.size) {
+            0 -> R.string.clock_size_small
+            1 -> R.string.clock_size_medium
+            else -> R.string.clock_size_large
+        })) { viewModel.setTopBar(layout.nextSize()) }
+    }
+    item {
+        SettingRow(R.string.topbar_opacity, stringResource(R.string.topbar_percent, (layout.alpha * 100).roundToInt())) {
+            viewModel.setTopBar(layout.nextOpacity())
+        }
+    }
+    item { SettingRow(R.string.topbar_color, stringResource(pillTintName(layout.tint)), chevron = true) { onNavigate(SettingsRoute.TopBarColor) } }
+}
+
+private fun LazyListScope.topBarColorItems(state: HomeUiState, viewModel: HomeViewModel) {
+    val layout = state.settings.topBar
+    items(PillTint.entries, key = { it.name }) { tint ->
+        SettingRow(pillTintName(tint), checked = layout.tint == tint) { viewModel.setTopBar(layout.copy(tint = tint)) }
+    }
+}
+
+private fun pillTintName(tint: PillTint): Int = when (tint) {
+    PillTint.FROST -> R.string.color_frost
+    PillTint.BLACK -> R.string.color_black
+    PillTint.WHITE -> R.string.color_white
+    PillTint.OCEAN -> R.string.color_ocean
+    PillTint.PLUM -> R.string.color_plum
+    PillTint.PINE -> R.string.color_pine
+    PillTint.WINE -> R.string.color_wine
+}
+
+/** One entry: show it (all but Fugueti) and move it; a shortcut moves inside its pill, the rest move their pill. */
+private fun LazyListScope.topBarEditItems(item: TopBarItem?, state: HomeUiState, viewModel: HomeViewModel) {
+    val layout = state.settings.topBar
+    if (item != null) {
+        item {
+            if (item.canHide) {
+                SwitchRow(R.string.topbar_show, if (item == TopBarItem.OPEN_TITLE) R.string.topbar_plugin_only else null, layout.isShown(item)) {
+                    viewModel.setTopBar(layout.withShown(item, !layout.isShown(item)))
+                }
+            } else {
+                SettingRow(R.string.topbar_show, stringResource(R.string.topbar_always), checked = true, enabled = false) {}
+            }
+        }
+    }
+    item {
+        val (at, of) = layout.position(item)
+        SettingRow(R.string.topbar_position, stringResource(R.string.topbar_position_value, at, of), enabled = of > 1) {
+            viewModel.setTopBar(layout.nextPosition(item))
+        }
+    }
+}
+
+@StringRes
+private fun topBarName(item: TopBarItem): Int = when (item) {
+    TopBarItem.PROFILE -> R.string.topbar_profile
+    TopBarItem.INPUTS -> R.string.home_inputs
+    TopBarItem.SLEEP -> R.string.home_sleep
+    TopBarItem.FUGUETI -> R.string.home_fugueti
+    TopBarItem.SETTINGS -> R.string.home_settings
+    TopBarItem.SEARCH -> R.string.search_short
+    TopBarItem.OPEN_TITLE -> R.string.home_open_wallpaper
+}
+
+@Composable
+private fun topBarStatus(layout: TopBarLayout, item: TopBarItem): String = when {
+    !item.canHide -> stringResource(R.string.topbar_always)
+    !layout.isShown(item) -> stringResource(R.string.settings_apps_hidden)
+    item == TopBarItem.OPEN_TITLE -> stringResource(R.string.topbar_plugin_only)
+    else -> stringResource(R.string.row_shown)
 }
 
 private fun LazyListScope.appsItems(state: HomeUiState, viewModel: HomeViewModel) {
@@ -312,7 +484,9 @@ private fun LazyListScope.rowsItems(state: HomeUiState, viewModel: HomeViewModel
     item {
         // "On · 2 hidden titles": titles dismissed with the X count too.
         val hidden = state.settings.featuredDismissed.size
-        val status = stringResource(if (state.settings.featuredEnabled) R.string.state_on else R.string.state_off) +
+        // A wallpaper plugin brings its own titles: the spotlight is off while it is on (the setting is kept).
+        val status = if (state.settings.wallpaperBase == WallpaperBase.PLUGIN) stringResource(R.string.featured_off_plugin)
+        else stringResource(if (state.settings.featuredEnabled) R.string.state_on else R.string.state_off) +
             if (hidden > 0) " · " + pluralStringResource(R.plurals.featured_restore_desc, hidden, hidden) else ""
         SettingRow(R.string.featured_title, status, chevron = true, enabled = on) { onNavigate(SettingsRoute.Featured) }
     }
@@ -376,8 +550,21 @@ private fun LazyListScope.sourcesItems(state: HomeUiState, viewModel: HomeViewMo
 
 /** Spotlight: its own switch, and "Restore" for titles dismissed with the X on the home screen. */
 private fun LazyListScope.featuredItems(state: HomeUiState, viewModel: HomeViewModel) {
-    val on = state.settings.featuredEnabled
-    item { SwitchRow(R.string.featured_show, R.string.featured_show_desc, on) { viewModel.setFeaturedEnabled(!on) } }
+    val plugin = state.settings.wallpaperBase == WallpaperBase.PLUGIN
+    val on = state.settings.featuredEnabled && !plugin
+    item {
+        SwitchRow(R.string.featured_show, if (plugin) R.string.featured_off_plugin else R.string.featured_show_desc, on, enabled = !plugin) {
+            viewModel.setFeaturedEnabled(!state.settings.featuredEnabled)
+        }
+    }
+    item {
+        // Cycles 3 → 5 → 10 on OK, like the clock style rows.
+        val count = state.settings.featuredCount
+        SettingRow(R.string.featured_count, pluralStringResource(R.plurals.featured_count_value, count, count), enabled = on) {
+            val all = FeaturedRepository.COUNTS
+            viewModel.setFeaturedCount(all[(all.indexOf(count) + 1) % all.size])
+        }
+    }
     item {
         // Brings back only what Dismiss hid (Reset to default would wipe everything).
         val context = androidx.compose.ui.platform.LocalContext.current
@@ -419,6 +606,21 @@ private fun LazyListScope.wallpaperItems(
         SettingRow(R.string.wallpaper_live, stringResource(R.string.wallpaper_live_desc), checked = s.wallpaperBase == WallpaperBase.LIVE) {
             viewModel.setWallpaperBase(WallpaperBase.LIVE)
         }
+    }
+    // Projectivy wallpaper plugins (Sofadrop...), one row each; the check is on the one in use
+    // (the saved choice, or the first plugin for a setting saved before there was a choice).
+    val providers = system.wallpaperPlugins()
+    val active = if (s.wallpaperBase != WallpaperBase.PLUGIN) null
+    else if (s.wallpaperPlugin == null) providers.firstOrNull()
+    else providers.firstOrNull { it.component.flattenToString() == s.wallpaperPlugin }
+    items(providers, key = { it.component.flattenToString() }) { provider ->
+        ListItem(
+            selected = false,
+            onClick = { viewModel.setWallpaperPlugin(provider.component.flattenToString()) },
+            headlineContent = { Text(provider.label) },
+            supportingContent = { Text(stringResource(R.string.wallpaper_plugin_desc)) },
+            trailingContent = if (provider == active) { { CheckIcon() } } else null,
+        )
     }
     item {
         SettingRow(R.string.wallpaper_custom, stringResource(R.string.wallpaper_custom_desc), checked = s.wallpaperBase == WallpaperBase.CUSTOM) {
@@ -734,7 +936,7 @@ private fun LazyListScope.aboutItems(system: SystemActions, onNavigate: (Setting
             Text(stringResource(R.string.about_version, version), fontSize = 14.sp, color = Color.White.copy(alpha = 0.7f))
         }
     }
-    item { UpdateSection() }
+    if (!BuildConfig.PLAY_STORE) item { UpdateSection() }
     fun link(title: String, url: String) {
         if (!system.openUrl(url)) onNavigate(SettingsRoute.Qr(title, url, R.string.about_scan_link))
     }
@@ -749,9 +951,73 @@ private fun LazyListScope.aboutItems(system: SystemActions, onNavigate: (Setting
     item { SettingRow(R.string.about_donate, chevron = true) { onNavigate(SettingsRoute.Donate) } }
 }
 
+/**
+ * Play build only: shown while Fugueti is not the default home. Opens the system's own way to
+ * choose it; where the TV has none (Google TV), shows the fugueti.app/tv guide as a QR.
+ */
+@Composable
+private fun DefaultHomeRow(onNavigate: (SettingsRoute) -> Unit) {
+    val context = LocalContext.current
+    var isDefault by remember { mutableStateOf(DefaultHome.isDefault(context)) }
+    // Back from the dialog or Settings: re-check, the row hides once Fugueti is the default.
+    LifecycleResumeEffect(Unit) {
+        isDefault = DefaultHome.isDefault(context)
+        onPauseOrDispose { }
+    }
+    val title = stringResource(R.string.default_home_title)
+    val showGuide = { onNavigate(SettingsRoute.Qr(title, DefaultHome.GUIDE_URL, R.string.default_home_guide)) }
+    val roleRequest = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+        isDefault = DefaultHome.isDefault(context)
+    }
+    if (isDefault) return
+    SettingRow(R.string.default_home_title, stringResource(R.string.default_home_desc)) {
+        val role = DefaultHome.roleIntent(context)
+        val settings = DefaultHome.settingsIntent(context)
+        when {
+            role != null -> roleRequest.launch(role)
+            settings != null -> runCatching { context.startActivity(settings) }.onFailure { showGuide() }
+            else -> showGuide()
+        }
+    }
+}
+
 private const val WALLPAPER_CREDIT_URL = "https://fedoraproject.org/wiki/File:I-see-stars.jpg"
 
 /** Confirmation: Cancel first (and focused), so a stray OK does not wipe the setup. */
+/** Back up now, then the saved backups (newest first); OK on one asks before restoring it. */
+private fun LazyListScope.backupItems(backups: List<SettingsBackup.Entry>, onNavigate: (SettingsRoute) -> Unit, onBackup: () -> Unit) {
+    item { SettingRow(R.string.backup_now, stringResource(R.string.backup_now_desc, SettingsBackup.PATH), onClick = onBackup) }
+    if (backups.isEmpty()) item {
+        Text(stringResource(R.string.backup_none), fontSize = 14.sp, color = Color.White.copy(alpha = 0.6f), modifier = Modifier.padding(16.dp))
+    }
+    items(backups, key = { it.uri.toString() }) { b ->
+        ListItem(
+            selected = false,
+            onClick = { onNavigate(SettingsRoute.BackupRestore(b.uri.toString(), b.name, b.modified)) },
+            headlineContent = { Text(backupDate(b.modified)) },
+            supportingContent = { Text(b.name, maxLines = 1) },
+            trailingContent = { Icon(painterResource(R.drawable.ic_chevron_right), contentDescription = null) },
+        )
+    }
+}
+
+private fun backupDate(millis: Long): String =
+    java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.MEDIUM, java.text.DateFormat.SHORT).format(java.util.Date(millis))
+
+private fun LazyListScope.backupRestoreItems(route: SettingsRoute.BackupRestore, onCancel: () -> Unit, onRestore: () -> Unit, onDelete: () -> Unit) {
+    item {
+        Text(
+            stringResource(R.string.backup_restore_confirm, backupDate(route.modified)),
+            fontSize = 14.sp,
+            color = Color.White.copy(alpha = 0.8f),
+            modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 12.dp),
+        )
+    }
+    item { SettingRow(R.string.reset_cancel, onClick = onCancel) }
+    item { SettingRow(R.string.backup_restore, onClick = onRestore) }
+    item { SettingRow(R.string.backup_delete, route.name, onClick = onDelete) }
+}
+
 private fun LazyListScope.resetItems(onCancel: () -> Unit, onReset: () -> Unit) {
     item {
         Text(
@@ -865,12 +1131,15 @@ private fun SettingRow(
     checked: Boolean = false,
     chevron: Boolean = false,
     enabled: Boolean = true,
+    /** Sub-entry (a shortcut under its pill in Top bar). */
+    indent: Boolean = false,
     onClick: () -> Unit,
 ) {
     ListItem(
         selected = false,
         enabled = enabled,
         onClick = onClick,
+        modifier = if (indent) Modifier.padding(start = 24.dp) else Modifier,
         headlineContent = { Text(stringResource(title)) },
         supportingContent = summary?.let { { Text(it, maxLines = 2) } },
         trailingContent = {

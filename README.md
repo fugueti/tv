@@ -80,7 +80,7 @@ to the TV program guide. `SHA256SUMS.txt` in each
 Requirements: JDK 17+ and the Android SDK (platform 37.2).
 
 ```bash
-./gradlew :app:assembleRelease
+./gradlew :app:assembleGithubRelease
 ./gradlew :app:testDebugUnitTest
 ```
 

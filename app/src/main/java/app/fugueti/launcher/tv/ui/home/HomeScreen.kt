@@ -89,6 +89,11 @@ import app.fugueti.launcher.tv.system.Updates
 import app.fugueti.launcher.tv.ui.settings.SettingsPanel
 import app.fugueti.launcher.tv.ui.settings.SettingsRoute
 import kotlinx.coroutines.flow.Flow
+import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import app.fugueti.launcher.tv.data.WallpaperBase
+import app.fugueti.launcher.tv.system.PluginWallpapers
 
 const val COLUMNS = 8
 const val ROUND_COLUMNS = 9
@@ -168,8 +173,26 @@ fun HomeScreen(
     // Every key press restarts the spotlight's idle timer. State objects, not delegates: only the
     // spotlight composables read them, so a key press or a rotation does not recompose the grid.
     val lastInput = remember { mutableIntStateOf(0) }
-    Box(Modifier.fillMaxSize().onPreviewKeyEvent { if (it.type == KeyEventType.KeyDown) lastInput.intValue++; false }) {
-        val featured by viewModel.featured.collectAsStateWithLifecycle()
+    Box(Modifier.fillMaxSize().onPreviewKeyEvent { if (it.type == KeyEventType.KeyDown) { lastInput.intValue++ }; false }) {
+        val featuredAll by viewModel.featured.collectAsStateWithLifecycle()
+        // A wallpaper plugin (Sofadrop...) draws its own title art: no spotlight, and its space stays
+        // empty so the art shows between the top bar and the apps.
+        val context = LocalContext.current
+        val pluginBackdrop = state.settings.wallpaperBase == WallpaperBase.PLUGIN
+        // The chosen plugin was uninstalled: back to the default wallpaper (checked on every return home).
+        val homeState by LocalLifecycleOwner.current.lifecycle.currentStateFlow.collectAsStateWithLifecycle()
+        LaunchedEffect(pluginBackdrop, state.settings.wallpaperPlugin, state.allApps, homeState) {
+            if (pluginBackdrop && homeState == Lifecycle.State.RESUMED &&
+                PluginWallpapers.find(context, state.settings.wallpaperPlugin) == null
+            ) viewModel.setWallpaperBase(WallpaperBase.SOLID)
+        }
+        val pluginCurrent by PluginWallpapers.current.collectAsStateWithLifecycle()
+        val pluginItem = pluginCurrent.takeIf { pluginBackdrop }
+        // The ▶ names the plugin it comes from ("Open Sofadrop title").
+        val pluginName = remember(pluginBackdrop, state.settings.wallpaperPlugin, state.allApps) {
+            if (pluginBackdrop) PluginWallpapers.find(context, state.settings.wallpaperPlugin)?.label else null
+        }
+        val featured = if (pluginBackdrop) emptyList() else featuredAll
         val featuredIndex = remember { mutableIntStateOf(0) }
         val heroFocused = remember { mutableStateOf(false) }
         val hasFeatured = featured.isNotEmpty()
@@ -204,11 +227,14 @@ fun HomeScreen(
                 onInputs = system::openInputs,
                 onSleep = system::openSleepTimer,
                 onSettings = system::openSettings,
+                onOpenWallpaper = pluginItem?.let { item -> { PluginWallpapers.open(context, item) } },
+                openWallpaperFrom = pluginName,
                 // With an update waiting, the Fugueti icon goes straight to About to install it.
                 onLauncherSettings = {
                     settingsStack = if (update != null) listOf(SettingsRoute.Main, SettingsRoute.About) else listOf(SettingsRoute.Main)
                 },
                 updateBadge = update != null,
+                layout = state.settings.topBar,
                 onOverflow = { clockOverflow = it },
                 scrolled = gridScrolled,
                 modifier = Modifier.padding(start = SafeHorizontal, end = SafeHorizontal, top = 12.dp),
@@ -230,6 +256,7 @@ fun HomeScreen(
                 verticalArrangement = Arrangement.spacedBy(if (round) Gap else BannerRowGap),
                 modifier = Modifier.fillMaxSize(),
             ) {
+                if (pluginBackdrop) fullWidth("plugin-gap") { Spacer(Modifier.height(PluginGap)) }
                 if (hasFeatured) fullWidth("featured") {
                     // The index is read here, inside the item: a rotation recomposes only this item.
                     val i = featuredIndex.intValue % featured.size
@@ -238,6 +265,7 @@ fun HomeScreen(
                         item = current,
                         index = i,
                         count = featured.size,
+                        pillStyle = state.settings.topBar,
                         onOpen = { onOpenProgram(current.program) },
                         onStep = { featuredIndex.intValue = (i + it + featured.size) % featured.size },
                         onDismiss = {
@@ -595,3 +623,6 @@ private class KeepVisibleSpec(private val fallback: BringIntoViewSpec) : BringIn
     override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float): Float =
         if (offset >= 0f && offset + size <= containerSize) 0f else fallback.calculateScrollDistance(offset, size, containerSize)
 }
+
+/** Empty space where a plugin wallpaper's title art shows (Sofadrop's "Centre left" text fits above the apps). */
+private val PluginGap = 270.dp

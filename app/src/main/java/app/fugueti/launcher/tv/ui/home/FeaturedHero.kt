@@ -1,5 +1,6 @@
 package app.fugueti.launcher.tv.ui.home
 
+import app.fugueti.launcher.tv.data.TopBarLayout
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.LinearGradient
@@ -70,6 +71,8 @@ fun FeaturedHero(
     onStep: (Int) -> Unit,
     onFocus: (Boolean) -> Unit,
     onDismiss: () -> Unit,
+    /** Top bar look (Fugueti > Top bar > Look): the Resume pill matches it. */
+    pillStyle: TopBarLayout = TopBarLayout(),
     modifier: Modifier = Modifier,
 ) {
     val logo by produceState<ImageBitmap?>(null, item.logo) {
@@ -99,11 +102,13 @@ fun FeaturedHero(
             // Idle, Resume keeps its name (no fill); the pill's fixed width already fits it.
             var pillFocused by remember { mutableStateOf(false) }
             Box(Modifier.onFocusChanged { pillFocused = it.hasFocus; onFocus(it.hasFocus) }) {
-                ShortcutPill(listOf(R.string.featured_resume, R.string.featured_dismiss), itemPadding = 10.dp) {
-                    HomeIcon(R.drawable.ic_play, R.string.featured_resume, onOpen, itemPadding = 10.dp, restLabel = !pillFocused,
-                        modifier = Modifier.stepOn(Key.DirectionLeft, count) { onStep(-1) })
-                    HomeIcon(R.drawable.ic_close, R.string.featured_dismiss, onDismiss, itemPadding = 10.dp,
-                        modifier = Modifier.stepOn(Key.DirectionRight, count) { onStep(1) })
+                PillStyle(pillStyle) {
+                    ShortcutPill(listOf(R.string.featured_resume, R.string.featured_dismiss), itemPadding = 8.dp) {
+                        HomeIcon(R.drawable.ic_play, R.string.featured_resume, onOpen, itemPadding = 8.dp, restLabel = !pillFocused,
+                            modifier = Modifier.stepOn(Key.DirectionLeft, count) { onStep(-1) })
+                        HomeIcon(R.drawable.ic_close, R.string.featured_dismiss, onDismiss, itemPadding = 8.dp,
+                            modifier = Modifier.stepOn(Key.DirectionRight, count) { onStep(1) })
+                    }
                 }
             }
             if (count > 1) Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {

@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Google Play build: Play delivers the updates, so the GitHub self-updater (APK download,
+     install permission, daily check on boot) is left out of the merged manifest. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" tools:node="remove" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" tools:node="remove" />
+
+    <application>
+        <provider android:name="androidx.core.content.FileProvider" tools:node="remove" />
+        <receiver android:name=".system.UpdateCheckReceiver" tools:node="remove" />
+        <receiver android:name=".system.UpdateScheduleReceiver" tools:node="remove" />
+    </application>
+</manifest>

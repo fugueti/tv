@@ -21,7 +21,7 @@
     <string name="menu_uninstall">Uninstall</string>
 
     <string name="settings_apps">Apps</string>
-    <string name="settings_apps_desc">App style, show and hide</string>
+    <string name="settings_apps_desc">Which apps show, banners or round icons</string>
     <string name="settings_apps_visible">Shown on home</string>
     <string name="settings_apps_hidden">Hidden</string>
     <string name="settings_wallpaper">Wallpaper</string>
@@ -30,12 +30,12 @@
 
     <string name="wallpaper_live" translatable="false">I See Stars Live</string>
     <string name="wallpaper_picture" translatable="false">I See Stars</string>
-    <string name="wallpaper_live_desc">Sky follows the time of day</string>
-    <string name="wallpaper_picture_desc">Still picture</string>
+    <string name="wallpaper_live_desc">Sky that follows the time of day</string>
+    <string name="wallpaper_picture_desc">The same sky, without animation</string>
     <string name="wallpaper_solid">Solid</string>
-    <string name="wallpaper_solid_desc">Pick a flat color</string>
+    <string name="wallpaper_solid_desc">One flat color</string>
     <string name="wallpaper_custom">Custom</string>
-    <string name="wallpaper_custom_desc">Choose an image from storage</string>
+    <string name="wallpaper_custom_desc">An image from the TV\'s storage</string>
     <string name="wallpaper_no_picker">No file picker on this TV</string>
     <string name="wallpaper_failed">Could not read that image</string>
     <string name="color_midnight">Midnight</string>
@@ -125,7 +125,7 @@
     <string name="menu_move_row">Move row</string>
     <string name="menu_remove_row">Remove row</string>
     <string name="settings_rows">Suggestions</string>
-    <string name="settings_rows_desc">App channels and Continue watching</string>
+    <string name="settings_rows_desc">Spotlight, app channels and Continue watching</string>
     <string name="settings_rows_empty">No suggestions yet</string>
     <string name="row_shown">Shown</string>
     <string name="row_removed">Removed</string>
@@ -141,8 +141,8 @@
     <string name="wind_unit_ms" translatable="false">m/s</string>
     <string name="wind_unit_mph" translatable="false">mph</string>
     <string name="weather_wind_kmh" translatable="false">%1$.0f km/h</string>
-    <string name="settings_weather_desc">Clock layout, weather and location</string>
-    <string name="settings_wallpaper_desc">Solid color, illustration or your own image</string>
+    <string name="settings_weather_desc">Clock style, weather and location</string>
+    <string name="settings_wallpaper_desc">Color, illustration, your own image or a plugin app</string>
     <string name="rows_show">Show suggestions</string>
     <string name="weather_temp_unit">Temperature unit</string>
     <string name="temp_unit_celsius" translatable="false">Celsius (°C)</string>
@@ -153,17 +153,22 @@
     <string name="app_style_banner">Banners</string>
     <string name="app_style_round">Round icons</string>
     <string name="reset_default">Reset to default</string>
-    <string name="reset_all_desc">Every Fugueti setting</string>
+    <string name="reset_all_desc">Every Fugueti setting back to how it was at install</string>
     <string name="reset_all_confirm">Apps shown and their order, app style, suggestions, wallpaper (your image is deleted), clock and weather and the linked account go back to how they were at install. Installed apps are not affected.</string>
     <string name="reset_cancel">Cancel</string>
     <string name="reset_confirm">Reset everything</string>
     <string name="featured_resume">Resume</string>
     <string name="featured_dismiss">Dismiss</string>
     <string name="rows_first">Rows above apps</string>
-    <string name="rows_first_desc">Shows the rows first and the apps below them</string>
+    <string name="rows_first_desc">Rows first, apps below them</string>
     <string name="featured_title">Spotlight</string>
     <string name="featured_show">Show spotlight</string>
-    <string name="featured_show_desc">Up to 3 movies and series from the enabled rows, refreshed daily</string>
+    <string name="featured_show_desc">Movies and series from Continue watching, art refreshed daily</string>
+    <string name="featured_count">Titles</string>
+    <plurals name="featured_count_value">
+        <item quantity="one">%d title</item>
+        <item quantity="other">%d titles</item>
+    </plurals>
     <string name="featured_restore">Restore dismissed</string>
     <string name="featured_restored">Dismissed titles are back</string>
     <plurals name="featured_restore_desc">
@@ -186,4 +191,43 @@
         <item quantity="one">%1$d of %2$d shown</item>
         <item quantity="other">%1$d of %2$d shown</item>
     </plurals>
+    <string name="wallpaper_plugin_desc">Rotating images from this app</string>
+    <string name="home_open_wallpaper">Open this title</string>
+    <string name="home_open_plugin_title">Open %1$s title</string>
+    <string name="featured_off_plugin">Off while a plugin app sets the wallpaper</string>
+    <string name="settings_top_bar">Top bar</string>
+    <string name="settings_top_bar_desc">Order, visibility and look of the icons</string>
+    <string name="topbar_profile">Profile</string>
+    <string name="topbar_shortcuts">Shortcuts</string>
+    <string name="topbar_show">Show on the top bar</string>
+    <string name="topbar_always">Always shown: it opens these settings</string>
+    <string name="topbar_plugin_only">Only shown when a plugin app sets the wallpaper</string>
+    <string name="topbar_reset">Reset top bar</string>
+    <string name="topbar_reset_desc">Original order and look, everything shown</string>
+    <string name="topbar_look">Look</string>
+    <string name="topbar_look_desc">Pill size, opacity and color</string>
+    <string name="color_frost">Frost</string>
+    <string name="color_white">White</string>
+    <string name="topbar_opacity">Opacity</string>
+    <string name="topbar_percent">%1$d%%</string>
+    <string name="topbar_color">Color</string>
+    <string name="topbar_position">Position</string>
+    <string name="topbar_position_value">%1$d of %2$d</string>
+    <string name="settings_backup">Backup &amp; restore</string>
+    <string name="settings_backup_desc">Save your settings to a file, or bring them back</string>
+    <string name="backup_now">Back up now</string>
+    <string name="backup_now_desc">Saves a file in %1$s</string>
+    <string name="backup_saved">Backup saved: %1$s</string>
+    <string name="backup_failed">Could not save the backup</string>
+    <string name="backup_none">No backups yet</string>
+    <string name="backup_restore">Restore</string>
+    <string name="backup_restore_confirm">Every Fugueti setting is replaced by this backup from %1$s, including the wallpaper. The linked account stays.</string>
+    <string name="backup_restored">Settings restored</string>
+    <string name="backup_restore_failed">This file is not a Fugueti TV backup</string>
+    <string name="backup_delete">Delete this backup</string>
+    <string name="backup_deleted">Backup deleted</string>
+    <string name="backup_delete_failed">Could not delete the backup</string>
+    <string name="default_home_title">Set as default home</string>
+    <string name="default_home_desc">Use Fugueti when you press Home</string>
+    <string name="default_home_guide">On this TV, the default home can only be changed from a computer. Scan for the guide.</string>
 </resources>

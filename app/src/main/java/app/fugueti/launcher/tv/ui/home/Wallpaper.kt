@@ -2,6 +2,7 @@ package app.fugueti.launcher.tv.ui.home
 
 import android.content.res.Resources
 import android.graphics.Bitmap
+import kotlinx.coroutines.delay
 import android.graphics.BitmapFactory
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -31,10 +32,16 @@ import app.fugueti.launcher.tv.R
 import app.fugueti.launcher.tv.data.LauncherSettings
 import app.fugueti.launcher.tv.data.WallpaperBase
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.getAndUpdate
 import kotlinx.coroutines.withContext
 import java.io.File
 import kotlin.math.max
 import kotlin.math.roundToInt
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import app.fugueti.launcher.tv.system.PluginWallpapers
+import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * Home screen background: solid color, illustration (still or live sky) or user image.
@@ -54,8 +61,10 @@ fun Wallpaper(settings: LauncherSettings, customFile: File, featuredArt: ImageBi
     val artwork by produceState<ImageBitmap?>(null, needsArtwork, screenWidth) {
         value = if (needsArtwork) defaultWallpaper(context.resources, screenWidth) else null
     }
+    val plugin = rememberPluginWallpaper(if (settings.wallpaperBase == WallpaperBase.PLUGIN) settings.wallpaperPlugin ?: "" else null, screenWidth)
     val image: ImageBitmap? = when {
         settings.wallpaperBase == WallpaperBase.SOLID -> null
+        settings.wallpaperBase == WallpaperBase.PLUGIN -> plugin
         custom != null -> custom
         settings.wallpaperBase == WallpaperBase.LIVE ->
             rememberLiveSky(artwork, rememberSkyHour(debugProp("debug.fugueti.sky")?.toFloatOrNull()))
@@ -174,3 +183,61 @@ private fun debugProp(name: String): String? {
 
 /** Each half of the dip between spotlight items (out, then in), on TVs that are not low-RAM. */
 private const val FEATURED_DIP_MS = 400
+
+/**
+ * Rotates the images of the chosen Projectivy wallpaper plugin (Sofadrop...), one every
+ * [PLUGIN_ROTATE_MS], only while the home screen is visible. The list is asked again every
+ * [PLUGIN_REFRESH_MS], or when the user comes back from the plugin app (its settings may have changed).
+ */
+@Composable
+private fun rememberPluginWallpaper(
+    /** Chosen plugin (flattened component), "" = none saved (the first one), null = off. */
+    plugin: String?,
+    screenWidth: Int,
+): ImageBitmap? {
+    val context = LocalContext.current
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val image by produceState<ImageBitmap?>(null, plugin, screenWidth) {
+        val provider = plugin?.let { PluginWallpapers.find(context, it.ifEmpty { null }) }
+        PluginWallpapers.activePackage = provider?.component?.packageName
+        if (provider == null) {
+            value = null
+            PluginWallpapers.current.value = null
+            return@produceState
+        }
+        var items = emptyList<PluginWallpapers.Item>()
+        var index = 0
+        var fetchedAt = 0L
+        while (true) {
+            // Nothing while another app is in front (a movie playing): wait until home is visible again.
+            lifecycle.currentStateFlow.first { it.isAtLeast(Lifecycle.State.STARTED) }
+            val now = System.currentTimeMillis()
+            val stale = PluginWallpapers.stale.getAndUpdate { false }
+            if (items.isEmpty() || stale || now - fetchedAt > PLUGIN_REFRESH_MS) {
+                items = PluginWallpapers.fetch(context, provider.component).filter(PluginWallpapers::isSupported).shuffled()
+                fetchedAt = now
+                index = 0
+            }
+            if (items.isNotEmpty()) {
+                val item = items[index++ % items.size]
+                PluginWallpapers.decode(context, provider.component, item, screenWidth)?.let {
+                    it.prepareToDraw()
+                    value = it.asImageBitmap()
+                    PluginWallpapers.current.value = item.takeIf { i -> i.actionUri != null }
+                }
+            }
+            // Wake early when the plugin app is opened, so its new list shows as soon as home is back.
+            withTimeoutOrNull(if (items.isEmpty()) PLUGIN_RETRY_MS else PLUGIN_ROTATE_MS) { PluginWallpapers.stale.first { it } }
+            // Woken by the launch, home is still on screen for a moment: let the plugin app come to the
+            // front first, so the list is asked when the user comes back, not before.
+            if (PluginWallpapers.stale.value) {
+                withTimeoutOrNull(5_000) { lifecycle.currentStateFlow.first { !it.isAtLeast(Lifecycle.State.STARTED) } }
+            }
+        }
+    }
+    return image
+}
+
+private const val PLUGIN_ROTATE_MS = 30_000L
+private const val PLUGIN_RETRY_MS = 15_000L
+private const val PLUGIN_REFRESH_MS = 30 * 60_000L

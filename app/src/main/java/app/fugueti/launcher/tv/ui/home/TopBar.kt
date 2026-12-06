@@ -11,8 +11,10 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.unit.Dp
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.foundation.background
 import app.fugueti.launcher.tv.data.compassIndex
@@ -72,11 +74,14 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.animation.core.animateFloatAsState
 import app.fugueti.launcher.tv.R
 import app.fugueti.launcher.tv.data.Weather
+import app.fugueti.launcher.tv.data.TopBarItem
+import app.fugueti.launcher.tv.data.TopBarLayout
+import app.fugueti.launcher.tv.data.TopBarPill
 import app.fugueti.launcher.tv.ui.components.fontWeight
 import app.fugueti.launcher.tv.ui.components.Clock
 import app.fugueti.launcher.tv.ui.components.ClockColor
 
-/** Profile and search on the left; Inputs, Sleep, Fugueti and Settings, clock and weather on the right. */
+/** Profile, shortcuts (Inputs, Timer, Fugueti, Settings), search and ▶ on the left, in the user's order; clock and weather on the right. */
 @Composable
 fun TopBar(
     profileAccount: String?,
@@ -91,6 +96,12 @@ fun TopBar(
     onSleep: () -> Unit,
     onSettings: () -> Unit,
     onLauncherSettings: () -> Unit,
+    /** Opens the plugin wallpaper's title (Projectivy-style ▶); null hides the button. */
+    onOpenWallpaper: (() -> Unit)? = null,
+    /** The plugin app's name, shown in the ▶'s label. */
+    openWallpaperFrom: String? = null,
+    /** Order of the pills and shortcuts, and what is hidden. */
+    layout: TopBarLayout = TopBarLayout(),
     /** Shows a "1" badge on the Fugueti icon (an update is available). */
     updateBadge: Boolean = false,
     /** How far the clock and weather hang below the bar (can be negative). */
@@ -103,19 +114,42 @@ fun TopBar(
         // Profile, shortcuts and search on the left; all centered on the 72 dp icon row (the focus
         // labels of the shortcuts hang below it).
         Row(Modifier.weight(1f), verticalAlignment = Alignment.Top) {
-            Box(Modifier.padding(top = PillTop)) { ProfileButton(profileAccount, onProfile, onChooseAccount) }
-            Spacer(Modifier.width(16.dp))
-            Box(Modifier.padding(top = PillTop)) {
-                ShortcutPill(listOf(R.string.home_inputs, R.string.home_sleep, if (updateBadge) R.string.update_short else R.string.home_fugueti, R.string.home_settings)) {
-                    HomeIcon(R.drawable.ic_inputs, R.string.home_inputs, onInputs)
-                    HomeIcon(R.drawable.ic_sleep, R.string.home_sleep, onSleep)
-                    HomeIcon(R.drawable.ic_fugueti, R.string.home_fugueti, onLauncherSettings, badge = updateBadge,
-                        focusedLabel = if (updateBadge) R.string.update_short else null)
-                    HomeIcon(R.drawable.ic_settings, R.string.home_settings, onSettings)
+          // Size (Fugueti > Top bar > Look) scales every dp and sp of the pills; color and opacity tint their background.
+          PillStyle(layout) {
+            // Pills in the user's order (Fugueti > Top bar); hidden items and empty pills are skipped.
+            val pills = layout.pills.filter { pill ->
+                when (pill) {
+                    TopBarPill.SHORTCUTS -> true // Fugueti always stays
+                    TopBarPill.OPEN_TITLE -> onOpenWallpaper != null && layout.isShown(TopBarItem.OPEN_TITLE)
+                    else -> layout.isShown(pill.items.single())
                 }
             }
-            Spacer(Modifier.width(16.dp))
-            Box(Modifier.padding(top = PillTop)) { SearchPill(onSearch) }
+            pills.forEachIndexed { i, pill ->
+                if (i > 0) Spacer(Modifier.width(16.dp))
+                Box(Modifier.padding(top = (IconRowHeight / layout.scale - PillHeight) / 2)) {
+                    when (pill) {
+                        TopBarPill.PROFILE -> ProfileButton(profileAccount, onProfile, onChooseAccount)
+                        TopBarPill.SEARCH -> SearchPill(onSearch)
+                        TopBarPill.OPEN_TITLE -> OpenTitleButton(openWallpaperFrom, onOpenWallpaper ?: {})
+                        TopBarPill.SHORTCUTS -> {
+                            val shortcuts = layout.shownShortcuts
+                            ShortcutPill(shortcuts.map { if (it == TopBarItem.FUGUETI && updateBadge) R.string.update_short else shortcutLabel(it) }) {
+                                shortcuts.forEach { item ->
+                                    when (item) {
+                                        TopBarItem.INPUTS -> HomeIcon(R.drawable.ic_inputs, R.string.home_inputs, onInputs)
+                                        TopBarItem.SLEEP -> HomeIcon(R.drawable.ic_sleep, R.string.home_sleep, onSleep)
+                                        TopBarItem.FUGUETI -> HomeIcon(R.drawable.ic_fugueti, R.string.home_fugueti, onLauncherSettings, badge = updateBadge,
+                                            focusedLabel = if (updateBadge) R.string.update_short else null)
+                                        TopBarItem.SETTINGS -> HomeIcon(R.drawable.ic_settings, R.string.home_settings, onSettings)
+                                        else -> Unit
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+          }
         }
 
         Spacer(Modifier.width(24.dp))
@@ -149,7 +183,7 @@ private fun ProfileButton(account: String?, onClick: () -> Unit, onLongClick: ()
             focusedBorder = Border(BorderStroke(3.dp, Color.White), shape = CircleShape),
         ),
         colors = ClickableSurfaceDefaults.colors(
-            containerColor = if (linked) MaterialTheme.colorScheme.primary else PillColor,
+            containerColor = if (linked) MaterialTheme.colorScheme.primary else LocalPillColor.current,
             contentColor = if (linked) MaterialTheme.colorScheme.onPrimary else IdleContent,
             focusedContainerColor = if (linked) MaterialTheme.colorScheme.primary else Color.White,
             focusedContentColor = if (linked) MaterialTheme.colorScheme.onPrimary else FuguetiInk,
@@ -179,7 +213,7 @@ private fun SearchPill(onClick: () -> Unit) {
         shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(PillHeight / 2)),
         scale = ClickableSurfaceDefaults.scale(focusedScale = FocusScale),
         colors = ClickableSurfaceDefaults.colors(
-            containerColor = PillColor,
+            containerColor = LocalPillColor.current,
             contentColor = IdleContent,
             focusedContainerColor = FuguetiLight,
             focusedContentColor = FuguetiInk,
@@ -229,7 +263,7 @@ internal fun ShortcutPill(@StringRes labels: List<Int>, itemPadding: Dp = ItemPa
             .graphicsLayer { scaleX = scale; scaleY = scale }
             .width(width)
             .height(PillHeight)
-            .background(PillColor, RoundedCornerShape(PillHeight / 2)),
+            .background(LocalPillColor.current, RoundedCornerShape(PillHeight / 2)),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = if (hasFocus) EdgeFlushEvenly else Arrangement.SpaceEvenly,
     ) { content() }
@@ -271,6 +305,8 @@ internal fun HomeIcon(
     itemPadding: Dp = ItemPadding,
     /** Shows the name without focus too (no fill): the spotlight's Resume while the pill is idle. */
     restLabel: Boolean = false,
+    /** Replaces [label] when the text is built at run time (e.g. with a plugin's name). */
+    labelText: String? = null,
 ) {
     var focused by remember { mutableStateOf(false) }
     Box {
@@ -292,8 +328,9 @@ internal fun HomeIcon(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(ItemLabelGap),
             ) {
-                Icon(painterResource(icon), contentDescription = stringResource(label), modifier = Modifier.size(IconSize))
-                if (focused || restLabel) Text(stringResource(if (focused) focusedLabel ?: label else label), fontSize = LabelSize, maxLines = 1, softWrap = false)
+                val name = labelText ?: stringResource(label)
+                Icon(painterResource(icon), contentDescription = name, modifier = Modifier.size(IconSize))
+                if (focused || restLabel) Text(if (focused && focusedLabel != null) stringResource(focusedLabel) else name, fontSize = LabelSize, maxLines = 1, softWrap = false)
             }
         }
         // Notification badge, like Android's app-icon dots: a red "1" on the top-right corner.
@@ -311,10 +348,36 @@ internal fun HomeIcon(
     }
 }
 
+@StringRes
+private fun shortcutLabel(item: TopBarItem): Int = when (item) {
+    TopBarItem.INPUTS -> R.string.home_inputs
+    TopBarItem.SLEEP -> R.string.home_sleep
+    TopBarItem.SETTINGS -> R.string.home_settings
+    else -> R.string.home_fugueti
+}
+
+/** Opens the plugin wallpaper's title: icon only at rest (a circle like the profile button), grows with its name on focus. */
+@Composable
+private fun OpenTitleButton(plugin: String?, onClick: () -> Unit) {
+    var focused by remember { mutableStateOf(false) }
+    val scale by animateFloatAsState(if (focused) FocusScale else 1f, label = "openTitle")
+    Box(
+        Modifier
+            .onFocusChanged { focused = it.hasFocus }
+            .graphicsLayer { scaleX = scale; scaleY = scale }
+            .background(LocalPillColor.current, RoundedCornerShape(PillHeight / 2))
+            .animateContentSize(),
+    ) {
+        HomeIcon(
+            R.drawable.ic_open_title, R.string.home_open_wallpaper, onClick, itemPadding = (PillHeight - IconSize) / 2,
+            labelText = plugin?.let { stringResource(R.string.home_open_plugin_title, it) },
+        )
+    }
+}
+
 /** Height of the icon row: the pills, the clock and the "beside" weather are centered on it. */
 private val IconRowHeight = 56.dp
 private val PillHeight = 40.dp
-private val PillTop = (IconRowHeight - PillHeight) / 2
 private val IconSize = 22.dp
 private val ItemPadding = 12.dp
 private val ItemLabelGap = 8.dp
@@ -322,7 +385,18 @@ private val LabelSize = 15.sp
 /** Profile, search and the shortcut pill grow by the same amount on focus. */
 private const val FocusScale = 1.06f
 // Google TV look: borderless frosted grey, the wallpaper showing through.
-private val PillColor = Color(0xFFB4BCC4).copy(alpha = 0.10f)
+/** Size, color and opacity from Fugueti > Top bar > Look, for the top bar and the Spotlight's pill. */
+@Composable
+internal fun PillStyle(layout: TopBarLayout, content: @Composable () -> Unit) {
+    val outer = LocalDensity.current
+    CompositionLocalProvider(
+        LocalDensity provides Density(outer.density * layout.scale, outer.fontScale),
+        LocalPillColor provides Color(layout.tint.rgb).copy(alpha = layout.alpha),
+        content = content,
+    )
+}
+
+private val LocalPillColor = staticCompositionLocalOf { Color(0xFFB4BCC4).copy(alpha = 0.10f) }
 /** Icons and text at rest: soft white, like Google TV; pure white only on focus. */
 private val IdleContent = Color.White.copy(alpha = 0.82f)
 
