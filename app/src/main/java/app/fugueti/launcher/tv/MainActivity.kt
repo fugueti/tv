@@ -30,6 +30,8 @@ import app.fugueti.launcher.tv.ui.home.HomeViewModel
 import app.fugueti.launcher.tv.ui.theme.FuguetiTheme
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -53,8 +55,22 @@ class MainActivity : ComponentActivity() {
         uri?.let(::saveCustomWallpaper)
     }
 
+    /** The app whose icon the next picked image replaces (Change icon → Choose image). */
+    private var iconTarget: String? = null
+    private val pickIconImage = registerForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        val pkg = iconTarget
+        if (uri != null && pkg != null) saveCustomIcon(pkg, uri)
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        iconTarget?.let { outState.putString(ICON_TARGET, it) }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // The picker may outlive this process (low-RAM TVs); its result is delivered after onCreate.
+        iconTarget = savedInstanceState?.getString(ICON_TARGET)
         // Process-wide: the banner cache survives the Activity being destroyed.
         val imageLoader = (application as FuguetiApp).imageLoader
         system = SystemActions(this)
@@ -68,6 +84,15 @@ class MainActivity : ComponentActivity() {
             FuguetiTheme {
                 CompositionLocalProvider(LocalAppImageLoader provides imageLoader) {
                     val state by viewModel.uiState.collectAsStateWithLifecycle()
+                    // Straight from the saved settings: the home state also waits for the TV channels
+                    // (slow on Sony), and tiles must not wait for those.
+                    androidx.compose.runtime.LaunchedEffect(Unit) {
+                        viewModel.prefs.settings.map { it.iconPack }.distinctUntilChanged().collect { imageLoader.usePack(it) }
+                    }
+                    androidx.compose.runtime.SideEffect {
+                        imageLoader.useOverrides(state.settings.appIcons)
+                        imageLoader.useBannerColumns(state.settings.appSize.bannerColumns)
+                    }
                     HomeScreen(
                         state = state,
                         viewModel = viewModel,
@@ -77,6 +102,7 @@ class MainActivity : ComponentActivity() {
                         onOpenProgram = ::openProgram,
                         onRequestChannels = { requestTvListings.launch(ChannelRepository.PERMISSION) },
                         onPickWallpaper = ::pickWallpaper,
+                        onPickIconImage = ::pickIcon,
                         onProfile = ::openProfile,
                         onChooseAccount = ::chooseProfileAccount,
                     )
@@ -180,6 +206,67 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private fun pickIcon(packageName: String) {
+        iconTarget = packageName
+        try {
+            pickIconImage.launch("image/*")
+        } catch (_: ActivityNotFoundException) {
+            toast(getString(R.string.wallpaper_no_picker))
+        }
+    }
+
+    /**
+     * Saves the picture as the app's icon: cropped to a square, or to 16:9 when it is wide (it then
+     * fills the banner), and scaled down to 512 px so the tiles load fast.
+     */
+    private fun saveCustomIcon(packageName: String, uri: Uri) {
+        lifecycleScope.launch {
+            val saved = withContext(Dispatchers.IO) {
+                runCatching {
+                    // Bounds first, then a decode near the target size: a 48 MP photo would not fit in memory.
+                    val bounds = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                    contentResolver.openInputStream(uri)!!.use { android.graphics.BitmapFactory.decodeStream(it, null, bounds) }
+                    var sample = 1
+                    // The long side counts too: a 20000x800 panorama must not decode at full width.
+                    while (minOf(bounds.outWidth, bounds.outHeight) / (sample * 2) >= 512 ||
+                        maxOf(bounds.outWidth, bounds.outHeight) / sample > 4096) sample *= 2
+                    val opts = android.graphics.BitmapFactory.Options().apply { inSampleSize = sample }
+                    val raw = contentResolver.openInputStream(uri)!!.use { android.graphics.BitmapFactory.decodeStream(it, null, opts) }!!
+                    // Phone photos are stored sideways with an EXIF rotation.
+                    val degrees = runCatching {
+                        contentResolver.openInputStream(uri)!!.use {
+                            when (android.media.ExifInterface(it).getAttributeInt(android.media.ExifInterface.TAG_ORIENTATION, 1)) {
+                                android.media.ExifInterface.ORIENTATION_ROTATE_90 -> 90
+                                android.media.ExifInterface.ORIENTATION_ROTATE_180 -> 180
+                                android.media.ExifInterface.ORIENTATION_ROTATE_270 -> 270
+                                else -> 0
+                            }
+                        }
+                    }.getOrDefault(0)
+                    val src = if (degrees == 0) raw else android.graphics.Bitmap.createBitmap(
+                        raw, 0, 0, raw.width, raw.height, android.graphics.Matrix().apply { postRotate(degrees.toFloat()) }, true,
+                    )
+                    val wide = src.width.toDouble() / src.height >= 1.4
+                    val (cw, ch) = if (wide) {
+                        if (src.width * 9 > src.height * 16) src.height * 16 / 9 to src.height else src.width to src.width * 9 / 16
+                    } else minOf(src.width, src.height).let { it to it }
+                    val crop = android.graphics.Bitmap.createBitmap(src, (src.width - cw) / 2, (src.height - ch) / 2, cw, ch)
+                    val scale = minOf(1.0, 512.0 / maxOf(cw, ch))
+                    val out = android.graphics.Bitmap.createScaledBitmap(crop, (cw * scale).toInt().coerceAtLeast(1), (ch * scale).toInt().coerceAtLeast(1), true)
+                    val file = app.fugueti.launcher.tv.data.customIconFile(this@MainActivity, packageName)
+                    file.parentFile?.mkdirs()
+                    // Written aside first: a failed encode must not destroy the icon in use.
+                    val tmp = java.io.File(file.parentFile, file.name + ".tmp")
+                    val ok = tmp.outputStream().use { out.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
+                    if (!ok || !tmp.renameTo(file)) { tmp.delete(); error("PNG not written") }
+                    true
+                }.getOrDefault(false)
+            }
+            if (saved) viewModel.setAppIcon(packageName, app.fugueti.launcher.tv.data.IconChoice.image().encode())
+            else toast(getString(R.string.icon_image_failed))
+        }
+    }
+
     /** Copies the image into app storage: the original may be deleted or become inaccessible. */
     private fun saveCustomWallpaper(uri: Uri) {
         lifecycleScope.launch {
@@ -198,4 +285,8 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun toast(text: String) = Toast.makeText(this, text, Toast.LENGTH_SHORT).show()
+
+    private companion object {
+        const val ICON_TARGET = "icon_target"
+    }
 }

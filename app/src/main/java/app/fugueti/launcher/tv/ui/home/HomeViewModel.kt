@@ -189,6 +189,12 @@ class HomeViewModel(
     fun dismissFeatured(item: app.fugueti.launcher.tv.data.Featured) = launch { prefs.dismissFeatured(listOf(FeaturedRepository.seriesKey(item.program))) }
     fun restoreFeatured() = launch { prefs.restoreFeatured() }
     fun setProfileAccount(name: String?) = launch { prefs.setProfileAccount(name) }
+    fun setAddTile(mode: app.fugueti.launcher.tv.data.AddTile) = launch { prefs.setAddTile(mode) }
+    fun setLeftEdge(action: app.fugueti.launcher.tv.data.LeftEdge) = launch { prefs.setLeftEdge(action) }
+    fun setAppIcon(pkg: String, choice: String?) = launch { prefs.setAppIcon(pkg, choice) }
+    fun setIconPack(pkg: String?) = launch { prefs.setIconPack(pkg) }
+    fun setAppSize(size: app.fugueti.launcher.tv.data.AppSize) = launch { prefs.setAppSize(size) }
+    fun setAppNames(names: app.fugueti.launcher.tv.data.AppNames) = launch { prefs.setAppNames(names) }
     fun setAppStyle(style: app.fugueti.launcher.tv.data.AppStyle) = launch { prefs.setAppStyle(style) }
     fun onCustomWallpaperSaved() = launch { prefs.onCustomWallpaperSaved() }
     fun setWeatherEnabled(enabled: Boolean) = launch { prefs.setWeatherEnabled(enabled) }

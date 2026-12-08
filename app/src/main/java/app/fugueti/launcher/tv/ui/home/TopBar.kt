@@ -36,10 +36,25 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import kotlinx.coroutines.launch
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.runtime.key
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -94,6 +109,8 @@ fun TopBar(
     onSearch: () -> Unit,
     onInputs: () -> Unit,
     onSleep: () -> Unit,
+    onScreensaver: () -> Unit,
+    onSystemPage: (TopBarItem) -> Unit,
     onSettings: () -> Unit,
     onLauncherSettings: () -> Unit,
     /** Opens the plugin wallpaper's title (Projectivy-style ▶); null hides the button. */
@@ -106,6 +123,13 @@ fun TopBar(
     updateBadge: Boolean = false,
     /** How far the clock and weather hang below the bar (can be negative). */
     onOverflow: (Dp) -> Unit = {},
+    /** Long-press Move/Hide: saves the bar's new order or hidden set. */
+    onLayoutChange: (TopBarLayout) -> Unit = {},
+    /** The entry being moved with ◀ ▶ (long-press Move), or null. */
+    moving: TopBarItem? = null,
+    onMoving: (TopBarItem?) -> Unit = {},
+    /** Changes on HOME: the long-press menu closes. */
+    closeMenus: Int = 0,
     /** The grid has scrolled: the weather hanging below the bar fades out so tiles never pass over it. */
     scrolled: Boolean = false,
     modifier: Modifier = Modifier,
@@ -115,6 +139,94 @@ fun TopBar(
         // labels of the shortcuts hang below it).
         Row(Modifier.weight(1f), verticalAlignment = Alignment.Top) {
           // Size (Fugueti > Top bar > Look) scales every dp and sp of the pills; color and opacity tint their background.
+          // Long-press menu (Move, Hide) and move mode for every entry of the bar.
+          var menuFor by remember { mutableStateOf<TopBarItem?>(null) }
+          var moveStart by remember { mutableStateOf<TopBarLayout?>(null) }
+          // Steps chain on the last layout sent, not on the saved one: quick presses arrive before
+          // the store reads back, and each would otherwise start from the same place.
+          val pending = remember { arrayOfNulls<TopBarLayout>(1) }
+          if (moving == null) pending[0] = null
+          val bounds = remember { mutableMapOf<TopBarItem, Rect>() }
+          val focusers = remember { mutableMapOf<TopBarItem, FocusRequester>() }
+          fun focuser(item: TopBarItem) = focusers.getOrPut(item) { FocusRequester() }
+          val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+          val onScreen: (TopBarItem) -> Boolean = { layout.isShown(it) && (it != TopBarItem.OPEN_TITLE || onOpenWallpaper != null) }
+          // OK held 500 ms opens the menu, also where the key does not repeat (emulator, some
+          // remotes), like the app tiles. Returns whether the event is consumed, null = not ours.
+          val scope = rememberCoroutineScope()
+          val hold = remember { arrayOfNulls<kotlinx.coroutines.Job>(1) }
+          val held = remember { BooleanArray(1) }
+          fun holdForMenu(e: androidx.compose.ui.input.key.KeyEvent, item: TopBarItem): Boolean? {
+              if (e.key != Key.DirectionCenter && e.key != Key.Enter && e.key != Key.NumPadEnter) return null
+              val native = e.nativeKeyEvent
+              return when (native.action) {
+                  android.view.KeyEvent.ACTION_DOWN -> if (menuFor != null) null else if (native.repeatCount == 0) {
+                      held[0] = false
+                      hold[0]?.cancel()
+                      hold[0] = scope.launch { kotlinx.coroutines.delay(500); held[0] = true; menuFor = item }
+                      null
+                  } else {
+                      // Remotes that repeat: the first repeat is the long press (the menu opens once).
+                      if (!held[0]) { hold[0]?.cancel(); held[0] = true; menuFor = item }
+                      true
+                  }
+                  android.view.KeyEvent.ACTION_UP -> { hold[0]?.cancel(); if (held[0]) { held[0] = false; true } else null }
+                  else -> null
+              }
+          }
+          fun editable(item: TopBarItem) = Modifier
+              .focusRequester(focuser(item))
+              .onGloballyPositioned { bounds[item] = it.boundsInWindow() }
+              .onPreviewKeyEvent { e ->
+                  if (moving == null) holdForMenu(e, item)?.let { return@onPreviewKeyEvent it }
+                  if (moving != item) return@onPreviewKeyEvent false
+                  val down = e.type == KeyEventType.KeyDown
+                  when (e.key) {
+                      Key.DirectionLeft, Key.DirectionRight -> {
+                          val step = if ((e.key == Key.DirectionRight) != rtl) 1 else -1
+                          if (down) (pending[0] ?: layout).moveBy(item, step, onScreen).let { pending[0] = it; onLayoutChange(it) }
+                          true
+                      }
+                      Key.DirectionUp, Key.DirectionDown -> true
+                      Key.DirectionCenter, Key.Enter, Key.NumPadEnter, Key.ButtonA -> { if (!down) onMoving(null); true }
+                      Key.Back -> {
+                          if (!down) { moveStart?.let(onLayoutChange); onMoving(null) }
+                          true
+                      }
+                      else -> false
+                  }
+              }
+          val openMenu: (TopBarItem) -> Unit = { if (moving == null) menuFor = it }
+          LaunchedEffect(closeMenus) { menuFor = null }
+          // The moved entry keeps focus while its composable changes place.
+          LaunchedEffect(moving, layout) { moving?.let { runCatching { focuser(it).requestFocus() } } }
+          menuFor?.let { item ->
+              val siblings = if (item in TopBarPill.SHORTCUTS.items) layout.shortcuts.count(onScreen)
+                  else layout.pills.count { it == TopBarPill.SHORTCUTS || onScreen(it.items.single()) }
+              val actions = buildList {
+                  if (item == TopBarItem.PROFILE) add(MenuAction(R.string.profile_choose, R.drawable.ic_person, onChooseAccount))
+                  if (siblings > 1) add(MenuAction(R.string.menu_move, R.drawable.ic_menu_move) { moveStart = layout; onMoving(item) })
+                  if (item.canHide) add(MenuAction(R.string.menu_hide, R.drawable.ic_menu_hide) {
+                      onLayoutChange(layout.withShown(item, false))
+                      // Fugueti always stays: focus goes there instead of jumping to the grid.
+                      runCatching { focuser(TopBarItem.FUGUETI).requestFocus() }
+                  })
+              }
+              AppMenu(
+                  actions = actions,
+                  title = stringResource(topBarItemName(item)),
+                  anchor = bounds[item] ?: Rect.Zero,
+                  anchorShape = RoundedCornerShape(PillHeight / 2),
+                  onDismiss = {
+                      menuFor = null
+                      runCatching { focuser(item).requestFocus() }
+                  },
+              ) {
+                  Box(Modifier.fillMaxSize().background(FuguetiLight), contentAlignment = Alignment.Center) {
+                      Icon(painterResource(topBarItemIcon(item)), contentDescription = null, tint = FuguetiInk, modifier = Modifier.size(IconSize))
+                  }
+              }
+          }
           PillStyle(layout) {
             // Pills in the user's order (Fugueti > Top bar); hidden items and empty pills are skipped.
             val pills = layout.pills.filter { pill ->
@@ -124,31 +236,38 @@ fun TopBar(
                     else -> layout.isShown(pill.items.single())
                 }
             }
-            pills.forEachIndexed { i, pill ->
+            pills.forEachIndexed { i, pill -> key(pill) {
                 if (i > 0) Spacer(Modifier.width(16.dp))
                 Box(Modifier.padding(top = (IconRowHeight / layout.scale - PillHeight) / 2)) {
                     when (pill) {
-                        TopBarPill.PROFILE -> ProfileButton(profileAccount, onProfile, onChooseAccount)
-                        TopBarPill.SEARCH -> SearchPill(onSearch)
-                        TopBarPill.OPEN_TITLE -> OpenTitleButton(openWallpaperFrom, onOpenWallpaper ?: {})
+                        TopBarPill.PROFILE -> ProfileButton(profileAccount, onProfile, { openMenu(TopBarItem.PROFILE) }, editable(TopBarItem.PROFILE))
+                        TopBarPill.SEARCH -> SearchPill(onSearch, { openMenu(TopBarItem.SEARCH) }, editable(TopBarItem.SEARCH))
+                        TopBarPill.OPEN_TITLE -> OpenTitleButton(openWallpaperFrom, onOpenWallpaper ?: {}, { openMenu(TopBarItem.OPEN_TITLE) }, editable(TopBarItem.OPEN_TITLE))
                         TopBarPill.SHORTCUTS -> {
                             val shortcuts = layout.shownShortcuts
                             ShortcutPill(shortcuts.map { if (it == TopBarItem.FUGUETI && updateBadge) R.string.update_short else shortcutLabel(it) }) {
-                                shortcuts.forEach { item ->
+                                shortcuts.forEach { item -> key(item) {
+                                    val m = editable(item)
+                                    val long = { openMenu(item) }
                                     when (item) {
-                                        TopBarItem.INPUTS -> HomeIcon(R.drawable.ic_inputs, R.string.home_inputs, onInputs)
-                                        TopBarItem.SLEEP -> HomeIcon(R.drawable.ic_sleep, R.string.home_sleep, onSleep)
-                                        TopBarItem.FUGUETI -> HomeIcon(R.drawable.ic_fugueti, R.string.home_fugueti, onLauncherSettings, badge = updateBadge,
+                                        TopBarItem.INPUTS -> HomeIcon(R.drawable.ic_inputs, R.string.home_inputs, onClick = onInputs, onLongClick = long, modifier = m)
+                                        TopBarItem.SLEEP -> HomeIcon(R.drawable.ic_sleep, R.string.home_sleep, onClick = onSleep, onLongClick = long, modifier = m)
+                                        TopBarItem.SCREENSAVER -> HomeIcon(R.drawable.ic_screensaver, R.string.home_screensaver, onClick = onScreensaver, onLongClick = long, modifier = m)
+                                        TopBarItem.WIFI -> HomeIcon(R.drawable.ic_wifi, R.string.home_wifi, onClick = { onSystemPage(item) }, onLongClick = long, modifier = m)
+                                        TopBarItem.BLUETOOTH -> HomeIcon(R.drawable.ic_bluetooth, R.string.home_bluetooth, onClick = { onSystemPage(item) }, onLongClick = long, modifier = m)
+                                        TopBarItem.SOUND -> HomeIcon(R.drawable.ic_sound, R.string.home_sound, onClick = { onSystemPage(item) }, onLongClick = long, modifier = m)
+                                        TopBarItem.DISPLAY -> HomeIcon(R.drawable.ic_display, R.string.home_display, onClick = { onSystemPage(item) }, onLongClick = long, modifier = m)
+                                        TopBarItem.FUGUETI -> HomeIcon(R.drawable.ic_fugueti, R.string.home_fugueti, onClick = onLauncherSettings, onLongClick = long, modifier = m, badge = updateBadge,
                                             focusedLabel = if (updateBadge) R.string.update_short else null)
-                                        TopBarItem.SETTINGS -> HomeIcon(R.drawable.ic_settings, R.string.home_settings, onSettings)
+                                        TopBarItem.SETTINGS -> HomeIcon(R.drawable.ic_settings, R.string.home_settings, onClick = onSettings, onLongClick = long, modifier = m)
                                         else -> Unit
                                     }
-                                }
+                                } }
                             }
                         }
                     }
                 }
-            }
+            } }
           }
         }
 
@@ -171,12 +290,12 @@ fun TopBar(
  * one is picked. Android does not give other apps the account photo, so the initial stands in.
  */
 @Composable
-private fun ProfileButton(account: String?, onClick: () -> Unit, onLongClick: () -> Unit) {
+private fun ProfileButton(account: String?, onClick: () -> Unit, onLongClick: () -> Unit, modifier: Modifier = Modifier) {
     val linked = account != null
     Surface(
         onClick = onClick,
         onLongClick = onLongClick,
-        modifier = Modifier.size(PillHeight),
+        modifier = modifier.size(PillHeight),
         shape = ClickableSurfaceDefaults.shape(CircleShape),
         scale = ClickableSurfaceDefaults.scale(focusedScale = FocusScale),
         border = ClickableSurfaceDefaults.border(
@@ -205,11 +324,12 @@ private fun ProfileButton(account: String?, onClick: () -> Unit, onLongClick: ()
 
 /** Translucent pill with "Search"; focused it turns light and shows the full hint (Google TV style). */
 @Composable
-private fun SearchPill(onClick: () -> Unit) {
+private fun SearchPill(onClick: () -> Unit, onLongClick: () -> Unit, modifier: Modifier = Modifier) {
     var focused by remember { mutableStateOf(false) }
     Surface(
         onClick = onClick,
-        modifier = Modifier.height(PillHeight).onFocusChanged { focused = it.isFocused },
+        onLongClick = onLongClick,
+        modifier = modifier.height(PillHeight).onFocusChanged { focused = it.isFocused },
         shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(PillHeight / 2)),
         scale = ClickableSurfaceDefaults.scale(focusedScale = FocusScale),
         colors = ClickableSurfaceDefaults.colors(
@@ -299,6 +419,7 @@ internal fun HomeIcon(
     @DrawableRes icon: Int,
     @StringRes label: Int,
     onClick: () -> Unit,
+    onLongClick: (() -> Unit)? = null,
     badge: Boolean = false,
     @StringRes focusedLabel: Int? = null,
     modifier: Modifier = Modifier,
@@ -312,6 +433,7 @@ internal fun HomeIcon(
     Box {
         Surface(
             onClick = onClick,
+            onLongClick = onLongClick,
             modifier = modifier.height(PillHeight).onFocusChanged { focused = it.isFocused },
             shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(PillHeight / 2)),
             // The pill around it grows instead.
@@ -349,16 +471,45 @@ internal fun HomeIcon(
 }
 
 @StringRes
+internal fun topBarItemName(item: TopBarItem): Int = when (item) {
+    TopBarItem.PROFILE -> R.string.topbar_profile
+    TopBarItem.SEARCH -> R.string.search_short
+    TopBarItem.OPEN_TITLE -> R.string.home_open_wallpaper
+    else -> shortcutLabel(item)
+}
+
+@DrawableRes
+private fun topBarItemIcon(item: TopBarItem): Int = when (item) {
+    TopBarItem.PROFILE -> R.drawable.ic_person
+    TopBarItem.SEARCH -> R.drawable.ic_search
+    TopBarItem.OPEN_TITLE -> R.drawable.ic_open_title
+    TopBarItem.INPUTS -> R.drawable.ic_inputs
+    TopBarItem.SLEEP -> R.drawable.ic_sleep
+    TopBarItem.SCREENSAVER -> R.drawable.ic_screensaver
+    TopBarItem.WIFI -> R.drawable.ic_wifi
+    TopBarItem.BLUETOOTH -> R.drawable.ic_bluetooth
+    TopBarItem.SOUND -> R.drawable.ic_sound
+    TopBarItem.DISPLAY -> R.drawable.ic_display
+    TopBarItem.FUGUETI -> R.drawable.ic_fugueti
+    TopBarItem.SETTINGS -> R.drawable.ic_settings
+}
+
+@StringRes
 private fun shortcutLabel(item: TopBarItem): Int = when (item) {
     TopBarItem.INPUTS -> R.string.home_inputs
     TopBarItem.SLEEP -> R.string.home_sleep
+    TopBarItem.SCREENSAVER -> R.string.home_screensaver
+    TopBarItem.WIFI -> R.string.home_wifi
+    TopBarItem.BLUETOOTH -> R.string.home_bluetooth
+    TopBarItem.SOUND -> R.string.home_sound
+    TopBarItem.DISPLAY -> R.string.home_display
     TopBarItem.SETTINGS -> R.string.home_settings
     else -> R.string.home_fugueti
 }
 
 /** Opens the plugin wallpaper's title: icon only at rest (a circle like the profile button), grows with its name on focus. */
 @Composable
-private fun OpenTitleButton(plugin: String?, onClick: () -> Unit) {
+private fun OpenTitleButton(plugin: String?, onClick: () -> Unit, onLongClick: () -> Unit, modifier: Modifier = Modifier) {
     var focused by remember { mutableStateOf(false) }
     val scale by animateFloatAsState(if (focused) FocusScale else 1f, label = "openTitle")
     Box(
@@ -369,7 +520,7 @@ private fun OpenTitleButton(plugin: String?, onClick: () -> Unit) {
             .animateContentSize(),
     ) {
         HomeIcon(
-            R.drawable.ic_open_title, R.string.home_open_wallpaper, onClick, itemPadding = (PillHeight - IconSize) / 2,
+            R.drawable.ic_open_title, R.string.home_open_wallpaper, onClick, onLongClick = onLongClick, modifier = modifier, itemPadding = (PillHeight - IconSize) / 2,
             labelText = plugin?.let { stringResource(R.string.home_open_plugin_title, it) },
         )
     }

@@ -35,11 +35,15 @@ to the TV program guide. `SHA256SUMS.txt` in each
 ## Features
 
 - **Home screen:** a Google TV-style top bar with profile, Inputs, Timer, Fugueti settings,
-  search, clock and weather. Wallpaper: solid color (black by default), the Fugueti illustration,
+  search, clock and weather. Optional shortcuts for Screensaver, Wi-Fi, Bluetooth, Sound and
+  Picture; long press any top bar item to move or hide it. Wallpaper: solid color (black by default), the Fugueti illustration,
   a Live sky that follows the time of day, or your own image.
-- **App grid:** TV apps in install order, as banners in 8 columns or round icons. Long press an
-  app to open its menu: move, hide, app info or uninstall. Regular phone apps stay hidden until you turn them on
-  in *Fugueti → Apps*.
+- **App grid:** TV apps in install order, as banners, round or square icons in three sizes, with
+  labels on focus, always or never. Long press an app to open its menu: move, hide, change icon,
+  app info or uninstall. Icons come from any ADW/Nova/Projectivy icon pack or from your own image.
+  Regular phone apps stay hidden until you turn them on in *Fugueti → Apps*, where you can also
+  hide the "+" tile (or show it only when you press ▶ after the last app) and turn ◀ on the first
+  item of a row into a shortcut (screensaver, timer, inputs or settings).
 
   <img alt="Long-press menu on an app" src="docs/screenshot-menu.webp" width="480px">
 - **Clock:** thin, light, regular or bold; small, medium or large; optional date below or beside

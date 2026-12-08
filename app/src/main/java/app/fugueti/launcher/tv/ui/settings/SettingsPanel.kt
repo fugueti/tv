@@ -71,7 +71,11 @@ import androidx.tv.material3.Surface
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Row
 import app.fugueti.launcher.tv.data.WallpaperColor
+import app.fugueti.launcher.tv.data.AddTile
 import app.fugueti.launcher.tv.data.AppStyle
+import app.fugueti.launcher.tv.data.AppSize
+import app.fugueti.launcher.tv.data.AppNames
+import app.fugueti.launcher.tv.data.LeftEdge
 import app.fugueti.launcher.tv.data.hexOf
 import androidx.tv.material3.ListItem
 import androidx.tv.material3.LocalContentColor
@@ -117,6 +121,8 @@ import app.fugueti.launcher.tv.ui.home.HomeViewModel
 
 sealed interface SettingsRoute {
     data object Main : SettingsRoute
+    /** Long press → Change image, for one app. */
+    data class AppIcon(val packageName: String) : SettingsRoute
     data object Apps : SettingsRoute
     data object Wallpaper : SettingsRoute
     data object Colors : SettingsRoute
@@ -173,6 +179,7 @@ fun SettingsPanel(
     onBack: () -> Unit,
     onPickWallpaper: () -> Unit,
     onRequestChannels: () -> Unit,
+    onPickIconImage: (String) -> Unit = {},
 ) {
     BackHandler(onBack = onBack)
     val firstFocus = remember(route) { FocusRequester() }
@@ -230,12 +237,14 @@ fun SettingsPanel(
             Text(text = title(route), style = MaterialTheme.typography.headlineSmall, color = Color.White)
             Spacer(Modifier.height(16.dp))
             key(route) {
-                LazyColumn(
+                if (route is SettingsRoute.AppIcon) AppIconPicker(route.packageName, state, viewModel, firstFocus, onPickIconImage, onBack)
+                else LazyColumn(
                     modifier = Modifier.fillMaxSize().focusRequester(firstFocus),
                     contentPadding = PaddingValues(bottom = 32.dp),
                     verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
                     when (route) {
+                        is SettingsRoute.AppIcon -> Unit
                         SettingsRoute.Main -> mainItems(onNavigate)
                         SettingsRoute.Apps -> appsItems(state, viewModel)
                         SettingsRoute.Wallpaper -> wallpaperItems(state, viewModel, system, onNavigate, onPickWallpaper)
@@ -293,6 +302,7 @@ fun SettingsPanel(
 
 @Composable
 private fun title(route: SettingsRoute): String = when (route) {
+    is SettingsRoute.AppIcon -> stringResource(R.string.menu_change_icon)
     SettingsRoute.Main -> stringResource(R.string.launcher_settings_title)
     SettingsRoute.Apps -> stringResource(R.string.settings_apps)
     SettingsRoute.Wallpaper -> stringResource(R.string.settings_wallpaper)
@@ -433,6 +443,11 @@ private fun topBarName(item: TopBarItem): Int = when (item) {
     TopBarItem.PROFILE -> R.string.topbar_profile
     TopBarItem.INPUTS -> R.string.home_inputs
     TopBarItem.SLEEP -> R.string.home_sleep
+    TopBarItem.SCREENSAVER -> R.string.home_screensaver
+    TopBarItem.WIFI -> R.string.home_wifi
+    TopBarItem.BLUETOOTH -> R.string.home_bluetooth
+    TopBarItem.SOUND -> R.string.home_sound
+    TopBarItem.DISPLAY -> R.string.home_display
     TopBarItem.FUGUETI -> R.string.home_fugueti
     TopBarItem.SETTINGS -> R.string.home_settings
     TopBarItem.SEARCH -> R.string.search_short
@@ -449,10 +464,58 @@ private fun topBarStatus(layout: TopBarLayout, item: TopBarItem): String = when 
 
 private fun LazyListScope.appsItems(state: HomeUiState, viewModel: HomeViewModel) {
     item {
-        val round = state.settings.appStyle == AppStyle.ROUND
-        SettingRow(R.string.app_style, stringResource(if (round) R.string.app_style_round else R.string.app_style_banner)) {
-            viewModel.setAppStyle(if (round) AppStyle.BANNER else AppStyle.ROUND)
+        val style = state.settings.appStyle
+        SettingRow(R.string.app_style, stringResource(when (style) {
+            AppStyle.BANNER -> R.string.app_style_banner
+            AppStyle.ROUND -> R.string.app_style_round
+            AppStyle.SQUARE -> R.string.app_style_square
+        })) { viewModel.setAppStyle(AppStyle.entries[(style.ordinal + 1) % AppStyle.entries.size]) }
+    }
+    item {
+        val size = state.settings.appSize
+        SettingRow(R.string.app_size, stringResource(when (size) {
+            AppSize.SMALL -> R.string.clock_size_small
+            AppSize.MEDIUM -> R.string.clock_size_medium
+            AppSize.LARGE -> R.string.clock_size_large
+        })) { viewModel.setAppSize(AppSize.entries[(size.ordinal + 1) % AppSize.entries.size]) }
+    }
+    item {
+        val names = state.settings.appNames
+        SettingRow(R.string.app_names, stringResource(when (names) {
+            AppNames.FOCUS -> R.string.app_names_focus
+            AppNames.ALWAYS -> R.string.app_names_always
+            AppNames.NEVER -> R.string.app_names_never
+        })) { viewModel.setAppNames(AppNames.entries[(names.ordinal + 1) % AppNames.entries.size]) }
+    }
+    item {
+        // OK cycles: none → each installed pack → none.
+        val context = androidx.compose.ui.platform.LocalContext.current
+        val packs by androidx.compose.runtime.produceState(emptyList<app.fugueti.launcher.tv.system.IconPacks.Pack>()) {
+            value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { app.fugueti.launcher.tv.system.IconPacks.installed(context) }
         }
+        val current = packs.indexOfFirst { it.packageName == state.settings.iconPack }
+        val status = packs.getOrNull(current)?.label ?: stringResource(R.string.icon_pack_none)
+        SettingRow(R.string.icon_pack, status, enabled = packs.isNotEmpty()) {
+            viewModel.setIconPack(packs.getOrNull(current + 1)?.packageName)
+        }
+    }
+    item {
+        val mode = state.settings.addTile
+        SettingRow(R.string.add_tile, stringResource(when (mode) {
+            AddTile.SHOWN -> R.string.add_tile_shown
+            AddTile.ON_RIGHT -> R.string.add_tile_on_right
+            AddTile.HIDDEN -> R.string.add_tile_hidden
+        })) { viewModel.setAddTile(AddTile.entries[(mode.ordinal + 1) % AddTile.entries.size]) }
+    }
+    item {
+        val action = state.settings.leftEdge
+        SettingRow(R.string.left_edge, stringResource(when (action) {
+            LeftEdge.NOTHING -> R.string.left_edge_nothing
+            LeftEdge.SCREENSAVER -> R.string.home_screensaver
+            LeftEdge.SLEEP -> R.string.home_sleep
+            LeftEdge.INPUTS -> R.string.home_inputs
+            LeftEdge.SETTINGS -> R.string.home_settings
+        })) { viewModel.setLeftEdge(LeftEdge.entries[(action.ordinal + 1) % LeftEdge.entries.size]) }
     }
     val sorted = state.allApps.sortedBy { it.label.lowercase() }
     items(sorted, key = { it.packageName }) { app ->
@@ -1125,7 +1188,7 @@ private fun QrView(route: SettingsRoute.Qr) {
 // --- Itens ---------------------------------------------------------------------------------------
 
 @Composable
-private fun SettingRow(
+internal fun SettingRow(
     @StringRes title: Int,
     summary: String? = null,
     checked: Boolean = false,
@@ -1133,13 +1196,14 @@ private fun SettingRow(
     enabled: Boolean = true,
     /** Sub-entry (a shortcut under its pill in Top bar). */
     indent: Boolean = false,
+    modifier: Modifier = Modifier,
     onClick: () -> Unit,
 ) {
     ListItem(
         selected = false,
         enabled = enabled,
         onClick = onClick,
-        modifier = if (indent) Modifier.padding(start = 24.dp) else Modifier,
+        modifier = if (indent) modifier.padding(start = 24.dp) else modifier,
         headlineContent = { Text(stringResource(title)) },
         supportingContent = summary?.let { { Text(it, maxLines = 2) } },
         trailingContent = {

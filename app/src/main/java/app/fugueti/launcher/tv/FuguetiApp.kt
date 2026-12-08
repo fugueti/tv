@@ -6,6 +6,7 @@ import coil3.ImageLoader
 import coil3.PlatformContext
 import coil3.SingletonImageLoader
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import coil3.disk.DiskCache
 import coil3.disk.directory
 import coil3.memory.MemoryCache
@@ -35,6 +36,33 @@ class FuguetiApp : Application(), SingletonImageLoader.Factory {
     val weather by lazy { WeatherRepository() }
     val featured by lazy { FeaturedRepository(this) }
     val channels by lazy { ChannelRepository(this, getString(R.string.row_watch_next), maxPerRow = if (lowRam) 15 else 30) }
+
+    /**
+     * Package changes for the whole process life, not only while home is on screen: packs update
+     * in the background while another app plays.
+     */
+    override fun onCreate() {
+        super.onCreate()
+        val scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + Dispatchers.IO)
+        val receiver = object : android.content.BroadcastReceiver() {
+            override fun onReceive(context: android.content.Context, intent: android.content.Intent) {
+                val pkg = intent.data?.schemeSpecificPart ?: return
+                imageLoader.forgetPack(pkg)
+                // Gone for good (not an update): its icon choice and picked picture go too.
+                if (intent.action == android.content.Intent.ACTION_PACKAGE_REMOVED &&
+                    !intent.getBooleanExtra(android.content.Intent.EXTRA_REPLACING, false)
+                ) scope.launch { prefs.setAppIcon(pkg, null) }
+            }
+        }
+        val filter = android.content.IntentFilter().apply {
+            addAction(android.content.Intent.ACTION_PACKAGE_ADDED)
+            addAction(android.content.Intent.ACTION_PACKAGE_REMOVED)
+            addAction(android.content.Intent.ACTION_PACKAGE_CHANGED)
+            addAction(android.content.Intent.ACTION_PACKAGE_REPLACED)
+            addDataScheme("package")
+        }
+        androidx.core.content.ContextCompat.registerReceiver(this, receiver, filter, androidx.core.content.ContextCompat.RECEIVER_NOT_EXPORTED)
+    }
 
     /** Last state shown, so a recreated Activity starts with the grid instead of an empty frame. */
     @Volatile var lastHomeState: HomeUiState? = null

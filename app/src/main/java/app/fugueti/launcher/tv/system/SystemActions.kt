@@ -47,6 +47,74 @@ class SystemActions(private val context: Context) {
         toast(R.string.unavailable)
     }
 
+    /** TCL's quick "TV Settings" panel (Picture, Audio, System); no Type opens one page alone. */
+    private fun tclSettingsWindow() = Intent("com.tcl.settings.SHOW_WINDOW")
+        .setClassName("com.tcl.settings", "com.tcl.settings.ShowWindowService")
+        .putExtra("Type", "Settings")
+
+    /**
+     * Starts the screensaver chosen in the TV settings now. SystemUI's Somnambulator is the public
+     * "start dreaming" entry (what the Daydream shortcut uses); no permission, nothing is changed.
+     */
+    fun startScreensaver() {
+        val dream = Intent(Intent.ACTION_MAIN).setClassName("com.android.systemui", "com.android.systemui.Somnambulator")
+        // Sandman does nothing when screensavers are off or the chosen one (and the default) is gone
+        // or disabled: send the user to the screensaver settings instead of a silent no-op.
+        if (screensaverReady() && startFirstResolvable(dream)) return
+        toast(R.string.screensaver_off)
+        if (!startFirstResolvable(Intent(Settings.ACTION_DREAM_SETTINGS), Intent(Settings.ACTION_SETTINGS))) toast(R.string.unavailable)
+    }
+
+    // Hidden keys: newer Android may refuse to read them, then the system decides alone.
+    private fun screensaverReady(): Boolean = runCatching { readScreensaverReady() }.getOrDefault(true)
+
+    private fun readScreensaverReady(): Boolean {
+        val resolver = context.contentResolver
+        if (Settings.Secure.getInt(resolver, "screensaver_enabled", 1) == 0) return false
+        val names = listOfNotNull(
+            Settings.Secure.getString(resolver, "screensaver_components"),
+            Settings.Secure.getString(resolver, "screensaver_default_component"),
+        ).flatMap { it.split(',') }
+        val candidates = names.mapNotNull { android.content.ComponentName.unflattenFromString(it.trim()) }
+        // Unknown setup (nothing readable): let the system decide.
+        if (candidates.isEmpty()) return true
+        return candidates.any { component ->
+            val info = runCatching { pm.getServiceInfo(component, 0) }.getOrNull()
+            info != null && info.enabled && info.applicationInfo.enabled
+        }
+    }
+
+    /**
+     * Wi-Fi, Bluetooth, Sound or Picture in the TV settings; Settings home when the TV has no such page.
+     * TV Settings has no Bluetooth page (its pairing screen answers CONNECT_INPUT) and no public
+     * Display page: Google TV keeps it with sound (DisplaySoundActivity); Sony's Picture menu is not
+     * reachable as AOSP pages: Sony and TCL get their own menus.
+     */
+    fun openSystemPage(item: app.fugueti.launcher.tv.data.TopBarItem) {
+        val pages = when (item) {
+            app.fugueti.launcher.tv.data.TopBarItem.WIFI -> listOf(Intent(Settings.ACTION_WIFI_SETTINGS))
+            app.fugueti.launcher.tv.data.TopBarItem.BLUETOOTH -> listOf(
+                Intent(Settings.ACTION_BLUETOOTH_SETTINGS),
+                Intent("com.google.android.intent.action.CONNECT_INPUT"),
+            )
+            app.fugueti.launcher.tv.data.TopBarItem.SOUND -> {
+                // Manufacturer picture/sound menus first: the AOSP sound page only has system sounds.
+                if (startService(tclSettingsWindow())) return
+                listOf(Intent("com.sony.dtv.base.soundsettings"), Intent(Settings.ACTION_SOUND_SETTINGS))
+            }
+            app.fugueti.launcher.tv.data.TopBarItem.DISPLAY -> {
+                if (startService(tclSettingsWindow())) return
+                listOf(
+                Intent("com.sony.dtv.base.picturesettings"),
+                Intent(Settings.ACTION_DISPLAY_SETTINGS),
+                Intent(Intent.ACTION_MAIN).setClassName(TV_SETTINGS, "$TV_SETTINGS.device.displaysound.DisplaySoundActivity"),
+                )
+            }
+            else -> return
+        }
+        if (!startFirstResolvable(*(pages + Intent(Settings.ACTION_SETTINGS)).toTypedArray())) toast(R.string.unavailable)
+    }
+
     /** The account's page in TV Settings (sync, remove); falls back to Add account, then Settings. */
     fun openAccount(name: String) {
         val account = Account(name, GOOGLE_ACCOUNT)
@@ -126,6 +194,7 @@ class SystemActions(private val context: Context) {
 
     companion object {
         const val GOOGLE_ACCOUNT = "com.google"
+        private const val TV_SETTINGS = "com.android.tv.settings"
         private const val TAG = "SystemActions"
     }
 }

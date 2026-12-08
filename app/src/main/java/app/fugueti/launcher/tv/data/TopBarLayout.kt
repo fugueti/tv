@@ -2,7 +2,7 @@ package app.fugueti.launcher.tv.data
 
 /** What the top bar can show. Fugueti always stays: it is the way into these settings. */
 enum class TopBarItem {
-    PROFILE, INPUTS, SLEEP, FUGUETI, SETTINGS, SEARCH, OPEN_TITLE;
+    PROFILE, INPUTS, SLEEP, SCREENSAVER, WIFI, BLUETOOTH, SOUND, DISPLAY, FUGUETI, SETTINGS, SEARCH, OPEN_TITLE;
 
     val canHide: Boolean get() = this != FUGUETI
 }
@@ -10,7 +10,8 @@ enum class TopBarItem {
 /** The pills of the top bar, left to right by default. Only the shortcuts pill holds several items. */
 enum class TopBarPill(val items: List<TopBarItem>) {
     PROFILE(listOf(TopBarItem.PROFILE)),
-    SHORTCUTS(listOf(TopBarItem.INPUTS, TopBarItem.SLEEP, TopBarItem.FUGUETI, TopBarItem.SETTINGS)),
+    SHORTCUTS(listOf(TopBarItem.INPUTS, TopBarItem.SLEEP, TopBarItem.SCREENSAVER, TopBarItem.WIFI, TopBarItem.BLUETOOTH,
+        TopBarItem.SOUND, TopBarItem.DISPLAY, TopBarItem.FUGUETI, TopBarItem.SETTINGS)),
     SEARCH(listOf(TopBarItem.SEARCH)),
     OPEN_TITLE(listOf(TopBarItem.OPEN_TITLE));
 
@@ -28,7 +29,7 @@ enum class PillTint(val rgb: Long) {
 data class TopBarLayout(
     val pills: List<TopBarPill> = TopBarPill.entries,
     val shortcuts: List<TopBarItem> = TopBarPill.SHORTCUTS.items,
-    val hidden: Set<TopBarItem> = emptySet(),
+    val hidden: Set<TopBarItem> = DEFAULT_HIDDEN,
     /** Index into [SIZES]. */
     val size: Int = DEFAULT_SIZE,
     /** Index into [OPACITIES]. */
@@ -52,6 +53,14 @@ data class TopBarLayout(
         if (item != null && item in shortcuts) copy(shortcuts = shortcuts.cycled(item))
         else copy(pills = pills.cycled(item?.let(TopBarPill::of) ?: TopBarPill.SHORTCUTS))
 
+    /**
+     * Moves [item] one place left (-1) or right (+1) among the entries [visible] says are on screen,
+     * without wrapping: a shortcut inside its pill, anything else with its pill (long-press Move).
+     */
+    fun moveBy(item: TopBarItem, delta: Int, visible: (TopBarItem) -> Boolean): TopBarLayout =
+        if (item in TopBarPill.SHORTCUTS.items) copy(shortcuts = shortcuts.shifted(item, delta, visible))
+        else copy(pills = pills.shifted(TopBarPill.of(item), delta) { p -> p == TopBarPill.SHORTCUTS || visible(p.items.single()) })
+
     fun isShown(item: TopBarItem): Boolean = !item.canHide || item !in hidden
 
     /** Shortcuts shown, in order (never empty: Fugueti stays). */
@@ -67,6 +76,8 @@ data class TopBarLayout(
         /** Pill background opacity; 10% is the original frosted look. */
         val OPACITIES = listOf(0f, 0.05f, 0.10f, 0.20f, 0.35f, 0.50f, 0.70f, 0.90f)
         const val DEFAULT_OPACITY = 2
+        /** Opt-in shortcuts: off until the user turns them on. */
+        val DEFAULT_HIDDEN = setOf(TopBarItem.SCREENSAVER, TopBarItem.WIFI, TopBarItem.BLUETOOTH, TopBarItem.SOUND, TopBarItem.DISPLAY)
 
         /** From the saved names; unknown names dropped, missing ones added back in default order. */
         fun decode(
@@ -75,15 +86,30 @@ data class TopBarLayout(
         ): TopBarLayout = TopBarLayout(
             pills = complete(pills, TopBarPill.entries) { TopBarPill.valueOf(it) },
             shortcuts = complete(shortcuts, TopBarPill.SHORTCUTS.items) { TopBarItem.valueOf(it) },
-            hidden = hidden.mapNotNull { runCatching { TopBarItem.valueOf(it) }.getOrNull() }.toSet(),
+            hidden = hidden.mapNotNull { runCatching { TopBarItem.valueOf(it) }.getOrNull() }.toSet() +
+                // Nothing saved, or saved before an opt-in shortcut existed: it starts hidden.
+                DEFAULT_HIDDEN.filter { it.name !in shortcuts },
             size = size?.coerceIn(SIZES.indices) ?: DEFAULT_SIZE,
             opacity = opacity?.coerceIn(OPACITIES.indices) ?: DEFAULT_OPACITY,
             tint = tint?.let { runCatching { PillTint.valueOf(it) }.getOrNull() } ?: PillTint.FROST,
         )
 
-        private fun <T> complete(saved: List<String>, all: List<T>, parse: (String) -> T): List<T> {
+        private fun <T : Any> complete(saved: List<String>, all: List<T>, parse: (String) -> T): List<T> {
             val known = saved.mapNotNull { runCatching { parse(it) }.getOrNull() }.filter { it in all }.distinct()
-            return known + (all - known.toSet())
+            // A new entry goes right after the one before it in the default order, not at the end.
+            val out = known.toMutableList()
+            all.forEachIndexed { i, x ->
+                if (x !in out) out.add(all.subList(0, i).lastOrNull { it in out }?.let { out.indexOf(it) + 1 } ?: 0, x)
+            }
+            return out
+        }
+
+        /** [x] swapped past its next shown neighbor in [delta]'s direction (hidden ones stay put). */
+        private fun <T> List<T>.shifted(x: T, delta: Int, shown: (T) -> Boolean): List<T> {
+            val from = indexOf(x)
+            if (from < 0) return this
+            val to = (if (delta < 0) (from - 1 downTo 0) else (from + 1 until size)).firstOrNull { shown(this[it]) } ?: return this
+            return toMutableList().apply { add(to, removeAt(from)) }
         }
 
         private fun <T> List<T>.cycled(x: T): List<T> {

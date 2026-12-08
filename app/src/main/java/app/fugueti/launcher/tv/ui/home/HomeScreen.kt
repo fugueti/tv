@@ -40,12 +40,17 @@ import androidx.compose.foundation.focusGroup
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.filter
 import androidx.lifecycle.repeatOnLifecycle
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.wrapContentHeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
@@ -53,6 +58,7 @@ import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -81,6 +87,9 @@ import app.fugueti.launcher.tv.ui.components.AppTileContent
 import app.fugueti.launcher.tv.ui.components.RoundAppContent
 import app.fugueti.launcher.tv.ui.components.RoundTileCard
 import app.fugueti.launcher.tv.data.AppStyle
+import app.fugueti.launcher.tv.data.AppNames
+import app.fugueti.launcher.tv.data.AddTile
+import app.fugueti.launcher.tv.data.LeftEdge
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.shape.CircleShape
 import app.fugueti.launcher.tv.ui.components.TileCard
@@ -94,9 +103,6 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import app.fugueti.launcher.tv.data.WallpaperBase
 import app.fugueti.launcher.tv.system.PluginWallpapers
-
-const val COLUMNS = 8
-const val ROUND_COLUMNS = 9
 
 // ~5% margins for the TV overscan safe area (960x540dp reference).
 private val SafeHorizontal = 48.dp
@@ -116,6 +122,7 @@ fun HomeScreen(
     onOpenProgram: (TvProgram) -> Unit,
     onRequestChannels: () -> Unit,
     onPickWallpaper: () -> Unit,
+    onPickIconImage: (String) -> Unit,
     onProfile: () -> Unit,
     onChooseAccount: () -> Unit,
 ) {
@@ -124,6 +131,22 @@ fun HomeScreen(
     var programMenu by remember { mutableStateOf<Pair<String, Long>?>(null) }
     val firstTile = remember { FocusRequester() }
     val firstRow = remember { FocusRequester() }
+    val addFocus = remember { FocusRequester() }
+    // Bumped by HOME: the top bar closes its long-press menu.
+    var homeCount by remember { mutableIntStateOf(0) }
+    // The app whose icon is being changed: focus returns to it, not to the first app.
+    var iconEdited by remember { mutableStateOf<String?>(null) }
+    val tileFocus = remember { mutableMapOf<String, FocusRequester>() }
+    // Apps that left the grid drop their requester.
+    LaunchedEffect(state.apps) {
+        val shown = state.apps.mapTo(HashSet()) { it.packageName }
+        tileFocus.keys.retainAll(shown)
+    }
+    var topBarMoving by remember { mutableStateOf<app.fugueti.launcher.tv.data.TopBarItem?>(null) }
+    // The bar as it was when a move began: Home cancels the move like it does for apps and rows.
+    var topBarMoveStart by remember { mutableStateOf<app.fugueti.launcher.tv.data.TopBarLayout?>(null) }
+    var addRevealed by remember { mutableStateOf(false) }
+    var addMenu by remember { mutableStateOf(false) }
     val suggestionsFirst = state.settings.suggestionsFirst && state.rows.isNotEmpty()
     val gridState = rememberLazyGridState()
     val scope = rememberCoroutineScope()
@@ -140,7 +163,15 @@ fun HomeScreen(
     val settingsClosed = settingsStack.isEmpty()
     LaunchedEffect(settingsClosed) {
         if (!settingsClosed) return@LaunchedEffect
-        snapshotFlow { homeFocusRequests.intValue }.filter { it > 0 }.collectLatest {
+        val edited = iconEdited
+        iconEdited = null
+        // Back from Change icon: focus the edited app, where the new icon shows.
+        val back = edited != null && run {
+            withFrameNanos { }
+            // requestFocus() reports failure (tile not composed) by returning false, not by throwing.
+            tileFocus[edited]?.let { runCatching { it.requestFocus() }.getOrDefault(false) } == true
+        }
+        snapshotFlow { homeFocusRequests.intValue }.filter { it > 0 }.drop(if (back) 1 else 0).collectLatest {
             withFrameNanos { }
             runCatching { (if (focusRow) firstRow else firstTile).requestFocus() }
             // Focusing the first app scrolls just enough to show it; show the highlight above too.
@@ -155,6 +186,11 @@ fun HomeScreen(
             settingsStack = emptyList()
             menuFor = null
             programMenu = null
+            addMenu = false
+            homeCount++
+            iconEdited = null
+            if (topBarMoving != null) topBarMoveStart?.let(viewModel::setTopBar)
+            topBarMoving = null
             viewModel.endMove(save = false)
             viewModel.endRowMove(save = false)
             gridState.scrollToItem(0)
@@ -173,7 +209,30 @@ fun HomeScreen(
     // Every key press restarts the spotlight's idle timer. State objects, not delegates: only the
     // spotlight composables read them, so a key press or a rotation does not recompose the grid.
     val lastInput = remember { mutableIntStateOf(0) }
-    Box(Modifier.fillMaxSize().onPreviewKeyEvent { if (it.type == KeyEventType.KeyDown) { lastInput.intValue++ }; false }) {
+    // Left on the first item of a row: focus has nowhere to go, so run the user's chosen action.
+    // onKeyEvent runs after the focused item (spotlight arrows, move mode) and before focus search.
+    val leftEdge = state.settings.leftEdge
+    // Rows start on the right in RTL languages: the "left edge" is the row's start, "+" its end.
+    val rtl = androidx.compose.ui.platform.LocalLayoutDirection.current == androidx.compose.ui.unit.LayoutDirection.Rtl
+    val startKey = if (rtl) Key.DirectionRight else Key.DirectionLeft
+    val endKey = if (rtl) Key.DirectionLeft else Key.DirectionRight
+    val idle = settingsStack.isEmpty() && menuFor == null && programMenu == null &&
+        state.movingPackage == null && state.movingRow == null && topBarMoving == null
+    Box(Modifier.fillMaxSize().onPreviewKeyEvent { if (it.type == KeyEventType.KeyDown) { lastInput.intValue++ }; false }
+        .onKeyEvent { e ->
+            if (leftEdge == LeftEdge.NOTHING || !idle || e.key != startKey) return@onKeyEvent false
+            if (e.type != KeyEventType.KeyDown) return@onKeyEvent false
+            // Held Left keeps scrolling the row; only a fresh press at the edge runs the action.
+            val moved = focusManager.moveFocus(if (rtl) FocusDirection.Right else FocusDirection.Left)
+            if (!moved && e.nativeKeyEvent.repeatCount == 0) when (leftEdge) {
+                LeftEdge.SCREENSAVER -> system.startScreensaver()
+                LeftEdge.SLEEP -> system.openSleepTimer()
+                LeftEdge.INPUTS -> system.openInputs()
+                LeftEdge.SETTINGS -> system.openSettings()
+                LeftEdge.NOTHING -> Unit
+            }
+            true
+        }) {
         val featuredAll by viewModel.featured.collectAsStateWithLifecycle()
         // A wallpaper plugin (Sofadrop...) draws its own title art: no spotlight, and its space stays
         // empty so the art shows between the top bar and the apps.
@@ -226,6 +285,8 @@ fun HomeScreen(
                 onSearch = system::search,
                 onInputs = system::openInputs,
                 onSleep = system::openSleepTimer,
+                onScreensaver = system::startScreensaver,
+                onSystemPage = system::openSystemPage,
                 onSettings = system::openSettings,
                 onOpenWallpaper = pluginItem?.let { item -> { PluginWallpapers.open(context, item) } },
                 openWallpaperFrom = pluginName,
@@ -235,13 +296,23 @@ fun HomeScreen(
                 },
                 updateBadge = update != null,
                 layout = state.settings.topBar,
+                onLayoutChange = viewModel::setTopBar,
+                moving = topBarMoving,
+                onMoving = {
+                    if (it != null && topBarMoving == null) topBarMoveStart = state.settings.topBar
+                    topBarMoving = it
+                },
+                closeMenus = homeCount,
                 onOverflow = { clockOverflow = it },
                 scrolled = gridScrolled,
                 modifier = Modifier.padding(start = SafeHorizontal, end = SafeHorizontal, top = 12.dp),
             )
 
-            val round = state.settings.appStyle == AppStyle.ROUND
-            val columns = if (round) ROUND_COLUMNS else COLUMNS
+            // "round" = an icon style (Round or Square); Square only changes the outline.
+            val round = state.settings.appStyle != AppStyle.BANNER
+            val square = state.settings.appStyle == AppStyle.SQUARE
+            val names = state.settings.appNames
+            val columns = if (round) state.settings.appSize.iconColumns else state.settings.appSize.bannerColumns
             // Android TV's default scrolls every focus change to a pivot ~30 % down the screen, so
             // moving along the first app row slid the spotlight under the top bar. Here a fully
             // visible item does not scroll; the rest (and the rows' posters) keep the TV behavior.
@@ -253,7 +324,7 @@ fun HomeScreen(
                 contentPadding = PaddingValues(start = SafeHorizontal, end = SafeHorizontal, top = 4.dp, bottom = 48.dp),
                 horizontalArrangement = Arrangement.spacedBy(if (round) Gap else BannerGap),
                 // Banners: room under each row for the focused app's name.
-                verticalArrangement = Arrangement.spacedBy(if (round) Gap else BannerRowGap),
+                verticalArrangement = Arrangement.spacedBy(if (round && names == AppNames.NEVER) Gap else BannerRowGap),
                 modifier = Modifier.fillMaxSize(),
             ) {
                 if (pluginBackdrop) fullWidth("plugin-gap") { Spacer(Modifier.height(PluginGap)) }
@@ -305,6 +376,9 @@ fun HomeScreen(
                     }
                 }
 
+                val addTile = state.settings.addTile
+                // With no apps left there is no last app to reveal it from: the tile is the only way back.
+                val showAdd = state.apps.isEmpty() || addTile == AddTile.SHOWN || (addTile == AddTile.ON_RIGHT && addRevealed)
                 itemsIndexed(state.apps, key = { _, app -> app.packageName }) { index, app ->
                     AppTile(
                         app = app,
@@ -312,8 +386,30 @@ fun HomeScreen(
                         menuOpen = menuFor == app.packageName,
                         index = index,
                         round = round,
+                        square = square,
+                        names = names,
                         columns = columns,
-                        modifier = (if (index == 0) Modifier.focusRequester(firstTile) else Modifier).then(
+                        modifier = (if (index == 0) Modifier.focusRequester(firstTile) else Modifier)
+                            .focusRequester(tileFocus.getOrPut(app.packageName) { FocusRequester() }).then(
+                            // "+" on demand: Right on the last app brings it in and focuses it.
+                            if (addTile == AddTile.ON_RIGHT && index == state.apps.lastIndex) Modifier.onPreviewKeyEvent { e ->
+                                if (e.key != endKey || state.movingPackage != null || menuFor != null) return@onPreviewKeyEvent false
+                                // Already shown: normal focus search reaches it (or retries if the jump failed).
+                                if (addRevealed) return@onPreviewKeyEvent false
+                                if (e.type == KeyEventType.KeyDown && !addRevealed) {
+                                    addRevealed = true
+                                    // The tile opens the next grid row, usually below the screen: scroll it in, then focus it.
+                                    val at = gridState.layoutInfo.visibleItemsInfo.firstOrNull { it.key == app.packageName }?.index
+                                    scope.launch {
+                                        withFrameNanos { }
+                                        // Keep the apps above it in view: the tile lands mid-screen, not at the top.
+                                        if (at != null) gridState.animateScrollToItem(at + 1, -gridState.layoutInfo.viewportSize.height / 2)
+                                        runCatching { addFocus.requestFocus() }
+                                    }
+                                }
+                                true
+                            } else Modifier,
+                        ).then(
                             // Back on the first row (apps first): bring the spotlight (or the plugin's art,
                             // undimmed) back into view.
                             if (index < columns && (hasFeatured || pluginBackdrop) && !suggestionsFirst) Modifier.onFocusChanged { f ->
@@ -327,9 +423,14 @@ fun HomeScreen(
                         onCloseMenu = { menuFor = null },
                         // Built when the menu opens, not on every recomposition of the grid.
                         menuActions = {
-                            listOf(
+                            // Always offered: without an icon pack, any picture can still be chosen.
+                            listOfNotNull(
                                 MenuAction(R.string.menu_move, R.drawable.ic_menu_move) { viewModel.startMove(app.packageName) },
                                 MenuAction(R.string.menu_hide, R.drawable.ic_menu_hide) { viewModel.setVisible(app, false) },
+                                MenuAction(R.string.menu_change_icon, R.drawable.ic_menu_image) {
+                                    iconEdited = app.packageName
+                                    settingsStack = listOf(SettingsRoute.AppIcon(app.packageName))
+                                },
                                 MenuAction(R.string.menu_info, R.drawable.ic_menu_info) { system.openAppInfo(app.packageName) },
                                 MenuAction(R.string.menu_uninstall, R.drawable.ic_menu_uninstall) { system.uninstall(app.packageName) },
                             )
@@ -339,14 +440,49 @@ fun HomeScreen(
                     )
                 }
 
-                item(key = "add") {
+                if (showAdd) item(key = "add") {
                     // Same frosted, see-through grey as the top-bar pills (was solid blue).
                     val addColor = Color(0xFFB4BCC4).copy(alpha = 0.10f)
                     val tile: @Composable (@Composable BoxScope.() -> Unit) -> Unit = { content ->
-                        val open = { settingsStack = listOf(SettingsRoute.Main, SettingsRoute.Apps) }
-                        if (round) RoundTileCard(onClick = open, containerColor = addColor, content = content)
-                        else TileCard(onClick = open, containerColor = addColor, content = content)
+                        val open = { addRevealed = false; settingsStack = listOf(SettingsRoute.Main, SettingsRoute.Apps) }
+                        val menu = { addMenu = true }
+                        if (round) RoundTileCard(onClick = open, onLongClick = menu, containerColor = addColor, shape = if (square) RoundedCornerShape(22) else CircleShape, content = content)
+                        else TileCard(onClick = open, onLongClick = menu, containerColor = addColor, content = content)
                     }
+                    val addCoords = remember { arrayOfNulls<LayoutCoordinates>(1) }
+                    // Long press: the other ways to show the tile, so it can be tucked away right here.
+                    if (addMenu) AppMenu(
+                        actions = buildList {
+                            if (addTile != AddTile.ON_RIGHT) add(MenuAction(R.string.add_tile_on_right, R.drawable.ic_chevron_right) {
+                                viewModel.setAddTile(AddTile.ON_RIGHT)
+                                // The tile leaves the grid with focus on it.
+                                focusHome()
+                            })
+                            if (addTile != AddTile.HIDDEN) add(MenuAction(R.string.menu_hide, R.drawable.ic_menu_hide) {
+                                viewModel.setAddTile(AddTile.HIDDEN)
+                                focusHome()
+                            })
+                            if (addTile != AddTile.SHOWN) add(MenuAction(R.string.add_tile_always_show, R.drawable.ic_add) { viewModel.setAddTile(AddTile.SHOWN) })
+                        },
+                        title = stringResource(R.string.add_tile),
+                        anchor = remember { addCoords[0]?.takeIf { it.isAttached }?.boundsInWindow() ?: Rect.Zero },
+                        anchorShape = if (square) RoundedCornerShape(22) else if (round) CircleShape else RoundedCornerShape(6.dp),
+                        onDismiss = {
+                            addMenu = false
+                            runCatching { addFocus.requestFocus() }
+                        },
+                    ) {
+                        Box(Modifier.fillMaxSize().background(Color(0xFF2A3038)), contentAlignment = Alignment.Center) {
+                            Icon(painterResource(R.drawable.ic_add), contentDescription = null, tint = Color.White, modifier = Modifier.size(36.dp))
+                        }
+                    }
+                    // On demand, it goes away again once focus leaves it (the first callback, before it is focused, is skipped).
+                    var addHadFocus by remember { mutableStateOf(false) }
+                    Box(Modifier.focusRequester(addFocus).onGloballyPositioned { addCoords[0] = it }.onFocusChanged {
+                        if (it.hasFocus) addHadFocus = true
+                        // The menu takes focus while open: that is not leaving the tile.
+                        else if (addHadFocus && addTile == AddTile.ON_RIGHT && !addMenu) addRevealed = false
+                    }) {
                     tile {
                         Icon(
                             painter = painterResource(R.drawable.ic_add),
@@ -354,6 +490,7 @@ fun HomeScreen(
                             tint = Color.White,
                             modifier = Modifier.align(Alignment.Center).size(36.dp),
                         )
+                    }
                     }
                 }
 
@@ -433,9 +570,13 @@ fun HomeScreen(
             }
         }
 
-        if (state.movingPackage != null || state.movingRow != null) {
+        if (state.movingPackage != null || state.movingRow != null || topBarMoving != null) {
             Text(
-                text = stringResource(if (state.movingRow != null) R.string.row_move_hint else R.string.move_hint),
+                text = stringResource(when {
+                    topBarMoving != null -> R.string.topbar_move_hint
+                    state.movingRow != null -> R.string.row_move_hint
+                    else -> R.string.move_hint
+                }),
                 color = Color.White,
                 fontSize = 14.sp,
                 modifier = Modifier
@@ -459,6 +600,7 @@ fun HomeScreen(
                 },
                 onPickWallpaper = onPickWallpaper,
                 onRequestChannels = onRequestChannels,
+                onPickIconImage = onPickIconImage,
             )
         }
     }
@@ -475,6 +617,8 @@ private fun AppTile(
     menuOpen: Boolean,
     index: Int,
     round: Boolean,
+    square: Boolean,
+    names: AppNames,
     columns: Int,
     modifier: Modifier,
     onLaunch: () -> Unit,
@@ -496,10 +640,11 @@ private fun AppTile(
     }
 
     val card: @Composable (Modifier, @Composable BoxScope.() -> Unit) -> Unit = { m, content ->
-        if (round) RoundTileCard(onClick = { if (!moving) onLaunch() }, onLongClick = { if (!moving) onOpenMenu() }, lifted = moving, modifier = m, content = content)
+        if (round) RoundTileCard(onClick = { if (!moving) onLaunch() }, onLongClick = { if (!moving) onOpenMenu() }, lifted = moving, modifier = m,
+            shape = if (square) RoundedCornerShape(22) else CircleShape, content = content)
         else TileCard(onClick = { if (!moving) onLaunch() }, onLongClick = { if (!moving) onOpenMenu() }, lifted = moving, modifier = m, content = content)
     }
-    val content: @Composable () -> Unit = { if (round) RoundAppContent(app) else AppTileContent(app) }
+    val content: @Composable () -> Unit = { if (round) RoundAppContent(app, square, columns) else AppTileContent(app) }
     var focused by remember { mutableStateOf(false) }
     Box(modifier) {
         card(
@@ -526,27 +671,30 @@ private fun AppTile(
         ) {
             content()
         }
-        // Banners: the focused app's name under the grown card (like Google TV's Favorite Apps).
+        // The name under the card: on focus (like Google TV's Favorite Apps), always, or never.
         // Always composed, shown through the layer's alpha: a focus move changes no composition.
-        if (!round && !menuOpen) Text(
+        if (names != AppNames.NEVER && !menuOpen) Text(
             app.label,
             fontSize = 13.sp,
             color = Color.White,
             maxLines = 1,
             softWrap = false,
+            // Always shown: each name keeps to its own column (cut with …) so neighbors never overlap.
+            overflow = if (names == AppNames.ALWAYS) TextOverflow.Ellipsis else TextOverflow.Clip,
+            textAlign = TextAlign.Center,
             modifier = Modifier
                 .align(Alignment.BottomCenter)
-                .wrapContentSize(unbounded = true)
-                .offset(y = 24.dp)
+                .then(if (names == AppNames.ALWAYS) Modifier.fillMaxWidth().wrapContentHeight(unbounded = true) else Modifier.wrapContentSize(unbounded = true))
+                .offset(y = if (round) 22.dp else 24.dp)
                 .zIndex(1f)
-                .graphicsLayer { alpha = if (focused) 1f else 0f },
+                .graphicsLayer { alpha = if (focused || names == AppNames.ALWAYS) 1f else 0f },
         )
         if (menuOpen) {
             AppMenu(
                 actions = remember { menuActions() },
                 title = app.label,
                 anchor = remember { coords[0]?.takeIf { it.isAttached }?.boundsInWindow() ?: Rect.Zero },
-                anchorShape = if (round) CircleShape else RoundedCornerShape(6.dp),
+                anchorShape = if (square) RoundedCornerShape(22) else if (round) CircleShape else RoundedCornerShape(6.dp),
                 onDismiss = {
                     onCloseMenu()
                     runCatching { focus.requestFocus() }

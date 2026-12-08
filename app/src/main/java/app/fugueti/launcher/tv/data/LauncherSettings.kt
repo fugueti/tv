@@ -35,7 +35,19 @@ data class ClockStyle(
 enum class WallpaperBase { LIVE, PICTURE, SOLID, CUSTOM, PLUGIN }
 
 /** How apps show in the grid: the TV banner (16:9) or the round icon (Google TV style). */
-enum class AppStyle { BANNER, ROUND }
+enum class AppStyle { BANNER, ROUND, SQUARE }
+
+/** Grid density: Medium is the original 8 banners / 9 icons per row. */
+enum class AppSize(val bannerColumns: Int, val iconColumns: Int) { SMALL(10, 11), MEDIUM(8, 9), LARGE(6, 7) }
+
+/** When an app's name shows under its tile. */
+enum class AppNames { FOCUS, ALWAYS, NEVER }
+
+/** The "+" tile after the last app: always, only when the user presses right on the last app, or never. */
+enum class AddTile { SHOWN, ON_RIGHT, HIDDEN }
+
+/** What Left does on the first item of a row (where focus can go no further). */
+enum class LeftEdge { NOTHING, SCREENSAVER, SLEEP, INPUTS, SETTINGS }
 
 /** Wind speed unit (the value sent to Open-Meteo as `wind_speed_unit`). */
 enum class WindUnit(val apiValue: String) { KMH("kmh"), MS("ms"), MPH("mph") }
@@ -106,6 +118,12 @@ data class LauncherSettings(
     /** Google account the user picked for the profile button (its name, an e-mail); null = not linked. */
     val profileAccount: String? = null,
     val appStyle: AppStyle = AppStyle.BANNER,
+    val appSize: AppSize = AppSize.MEDIUM,
+    val appNames: AppNames = AppNames.FOCUS,
+    /** Icon pack applied to every app (its package); null = the apps' own banners and icons. */
+    val iconPack: String? = null,
+    /** Icons chosen per app (package → IconChoice.encode()). */
+    val appIcons: Map<String, String> = emptyMap(),
     /** Highlight at the top from Continue watching (see FeaturedRepository). */
     val featuredEnabled: Boolean = true,
     /** How many titles the Spotlight rotates through (3, 5 or 10). */
@@ -116,4 +134,6 @@ data class LauncherSettings(
     val rowsShown: Boolean = true,
     /** Spotlight items the user cleared (FeaturedRepository.keyOf); they never come back. */
     val featuredDismissed: Set<String> = emptySet(),
+    val addTile: AddTile = AddTile.SHOWN,
+    val leftEdge: LeftEdge = LeftEdge.NOTHING,
 )

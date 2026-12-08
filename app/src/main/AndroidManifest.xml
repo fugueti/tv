@@ -18,9 +18,50 @@
 
     <!-- Package visibility (Android 11+): launcher apps and the system shortcuts we open. -->
     <queries>
+        <!-- Icon packs (ADW / Nova / Projectivy format), see system/IconPacks. -->
+        <intent>
+            <action android:name="org.adw.launcher.THEMES" />
+        </intent>
+        <intent>
+            <action android:name="com.novalauncher.THEME" />
+        </intent>
+        <intent>
+            <action android:name="com.spocky.projengmenu.icons.ACTION_PICK_ICON" />
+        </intent>
         <package android:name="com.tcl.tv" />
         <package android:name="com.tcl.settings" />
         <package android:name="com.sony.dtv.timers" />
+        <package android:name="com.sony.dtv.configsettings" />
+        <!-- Top bar shortcuts: screensaver (Somnambulator) and Google TV's Display & Sound page. -->
+        <package android:name="com.android.systemui" />
+        <package android:name="com.android.tv.settings" />
+        <intent>
+            <action android:name="android.settings.WIFI_SETTINGS" />
+        </intent>
+        <intent>
+            <action android:name="android.settings.BLUETOOTH_SETTINGS" />
+        </intent>
+        <intent>
+            <action android:name="android.settings.SOUND_SETTINGS" />
+        </intent>
+        <intent>
+            <action android:name="android.settings.DISPLAY_SETTINGS" />
+        </intent>
+        <intent>
+            <action android:name="android.settings.DREAM_SETTINGS" />
+        </intent>
+        <intent>
+            <action android:name="com.sony.dtv.base.picturesettings" />
+        </intent>
+        <intent>
+            <action android:name="com.sony.dtv.base.soundsettings" />
+        </intent>
+        <intent>
+            <action android:name="android.service.dreams.DreamService" />
+        </intent>
+        <intent>
+            <action android:name="com.google.android.intent.action.CONNECT_INPUT" />
+        </intent>
         <intent>
             <action android:name="tv.projectivy.plugin.WALLPAPER_PROVIDER" />
         </intent>

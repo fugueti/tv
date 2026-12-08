@@ -29,6 +29,9 @@ class LauncherPrefs(context: Context) {
 
     /** Custom wallpaper file (a local copy; the original may disappear). */
     val customWallpaperFile: File = File(context.applicationContext.filesDir, "wallpaper_custom")
+    private val pm = context.applicationContext.packageManager
+    /** Images picked as app icons (Change icon → Choose image), one PNG per package. */
+    val customIconsDir: File = File(context.applicationContext.filesDir, "customIcons")
 
     val settings: Flow<LauncherSettings> = store.data.map { p ->
         val defaults = LauncherSettings()
@@ -46,6 +49,12 @@ class LauncherPrefs(context: Context) {
             rowsEnabled = p[ROWS_ENABLED] ?: defaults.rowsEnabled,
             profileAccount = p[PROFILE_ACCOUNT],
             appStyle = enumOr(p[APP_STYLE], defaults.appStyle),
+            appSize = enumOr(p[APP_SIZE], defaults.appSize),
+            appNames = enumOr(p[APP_NAMES], defaults.appNames),
+            iconPack = p[ICON_PACK],
+            appIcons = p[APP_ICONS].orEmpty().mapNotNull { e -> e.split('|', limit = 2).takeIf { it.size == 2 }?.let { it[0] to it[1] } }.toMap(),
+            addTile = enumOr(p[ADD_TILE], defaults.addTile),
+            leftEdge = enumOr(p[LEFT_EDGE], defaults.leftEdge),
             featuredEnabled = p[FEATURED_ENABLED] ?: defaults.featuredEnabled,
             featuredCount = p[FEATURED_COUNT] ?: defaults.featuredCount,
             featuredDismissed = activeDismissed(p[FEATURED_DISMISSED].orEmpty(), java.time.LocalDate.now().toEpochDay()),
@@ -143,6 +152,7 @@ class LauncherPrefs(context: Context) {
     suspend fun resetAll() {
         store.edit { it.clear() }
         customWallpaperFile.delete()
+        customIconsDir.deleteRecursively()
     }
 
     /**
@@ -150,6 +160,7 @@ class LauncherPrefs(context: Context) {
      * account stays out: it belongs to this TV.
      */
     suspend fun export(): JSONObject {
+        pruneAppIcons()
         val values = JSONObject()
         store.data.first().asMap().forEach { (key, value) ->
             if (key.name in LOCAL_KEYS) return@forEach
@@ -169,6 +180,11 @@ class LauncherPrefs(context: Context) {
             .put("settings", values)
             .apply {
                 if (customWallpaperFile.exists()) put("wallpaper", Base64.encodeToString(customWallpaperFile.readBytes(), Base64.NO_WRAP))
+                val icons = JSONObject()
+                customIconsDir.listFiles { f -> f.name.endsWith(".png") }.orEmpty().forEach {
+                    icons.put(it.name.removeSuffix(".png"), Base64.encodeToString(it.readBytes(), Base64.NO_WRAP))
+                }
+                if (icons.length() > 0) put("icons", icons)
             }
     }
 
@@ -179,6 +195,15 @@ class LauncherPrefs(context: Context) {
         json.optString("wallpaper").takeIf { it.isNotEmpty() }
             ?.let { customWallpaperFile.writeBytes(Base64.decode(it, Base64.DEFAULT)) }
             ?: customWallpaperFile.delete()
+        // Decoded before anything is deleted; only package names become file names.
+        val icons = json.optJSONObject("icons")?.let { o ->
+            o.keys().asSequence().filter { PACKAGE_NAME.matches(it) }
+                .mapNotNull { pkg -> runCatching { pkg to Base64.decode(o.getString(pkg), Base64.DEFAULT) }.getOrNull() }
+                .toList()
+        }.orEmpty()
+        customIconsDir.deleteRecursively()
+        if (icons.isNotEmpty()) customIconsDir.mkdirs()
+        icons.forEach { (pkg, bytes) -> File(customIconsDir, "$pkg.png").writeBytes(bytes) }
         store.edit { p ->
             p.asMap().keys.filter { it.name !in LOCAL_KEYS }.forEach { p.remove(it) }
             values.keys().forEach { name ->
@@ -223,6 +248,30 @@ class LauncherPrefs(context: Context) {
         it[FEATURED_DISMISSED] = (kept + keys.map { k -> "$k|$today" }).toSet()
     }
     suspend fun setAppStyle(style: AppStyle) = edit { it[APP_STYLE] = style.name }
+    suspend fun setAppSize(size: AppSize) = edit { it[APP_SIZE] = size.name }
+    suspend fun setAppNames(names: AppNames) = edit { it[APP_NAMES] = names.name }
+    /** Drops icon choices (and picked pictures) of apps no longer on the TV. */
+    suspend fun pruneAppIcons() {
+        fun installed(pkg: String) = runCatching { pm.getPackageInfo(pkg, 0) }.isSuccess
+        customIconsDir.listFiles { f -> f.name.endsWith(".png") }.orEmpty()
+            .filterNot { installed(it.name.removeSuffix(".png")) }.forEach { it.delete() }
+        edit { p ->
+            val icons = p[APP_ICONS].orEmpty()
+            val kept = icons.filter { installed(it.substringBefore('|')) }.toSet()
+            if (kept.size != icons.size) p[APP_ICONS] = kept
+        }
+    }
+
+    /** [choice] null = follow the global pack (or the app's own image). */
+    suspend fun setAppIcon(pkg: String, choice: String?) = edit {
+        // A picture no longer chosen is not kept (nor exported in backups).
+        if (choice?.let(IconChoice::parse)?.image != true) File(customIconsDir, "$pkg.png").delete()
+        val kept = it[APP_ICONS].orEmpty().filterNot { e -> e.startsWith("$pkg|") }
+        it[APP_ICONS] = if (choice == null) kept.toSet() else (kept + "$pkg|$choice").toSet()
+    }
+    suspend fun setIconPack(pkg: String?) = edit { if (pkg == null) it.remove(ICON_PACK) else it[ICON_PACK] = pkg }
+    suspend fun setAddTile(mode: AddTile) = edit { it[ADD_TILE] = mode.name }
+    suspend fun setLeftEdge(action: LeftEdge) = edit { it[LEFT_EDGE] = action.name }
     suspend fun setProfileAccount(name: String?) = edit {
         if (name.isNullOrBlank()) it.remove(PROFILE_ACCOUNT) else it[PROFILE_ACCOUNT] = name
     }
@@ -250,6 +299,12 @@ class LauncherPrefs(context: Context) {
         /** Kept out of backups: tied to this TV. */
         val LOCAL_KEYS = setOf("profile_account")
         val APP_STYLE = stringPreferencesKey("app_style")
+        val APP_SIZE = stringPreferencesKey("app_size")
+        val APP_NAMES = stringPreferencesKey("app_names")
+        val ICON_PACK = stringPreferencesKey("icon_pack")
+        val APP_ICONS = stringSetPreferencesKey("app_icons")
+        val ADD_TILE = stringPreferencesKey("add_tile")
+        val LEFT_EDGE = stringPreferencesKey("left_edge")
         val FEATURED_ENABLED = booleanPreferencesKey("featured_enabled")
         val FEATURED_COUNT = intPreferencesKey("featured_count")
         val FEATURED_DISMISSED = stringSetPreferencesKey("featured_dismissed")
@@ -292,3 +347,5 @@ private fun parseDismissed(entry: String): Pair<String, Long>? {
 /** Series still cleared on [today] (cleared less than [DISMISS_DAYS] days ago). */
 internal fun activeDismissed(entries: Set<String>, today: Long): Set<String> =
     entries.mapNotNull(::parseDismissed).filter { today - it.second < DISMISS_DAYS }.map { it.first }.toSet()
+
+private val PACKAGE_NAME = Regex("[A-Za-z0-9_.]+")

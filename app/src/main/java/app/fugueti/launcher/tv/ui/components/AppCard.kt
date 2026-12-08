@@ -68,7 +68,7 @@ private val TileShape = RoundedCornerShape(6.dp)
 @Composable
 fun rememberAppImage(app: InstalledApp): AppImage? {
     val loader = LocalAppImageLoader.current
-    val image by produceState(initialValue = loader?.cached(app), app.key, app.lastUpdateTime) {
+    val image by produceState(initialValue = loader?.cached(app), app.key, app.lastUpdateTime, loader?.pack, loader?.overrides?.get(app.packageName), loader?.generation, loader?.bannerW) {
         value = loader?.load(app)
     }
     return image
@@ -106,13 +106,14 @@ fun RoundTileCard(
     onLongClick: (() -> Unit)? = null,
     containerColor: Color = MaterialTheme.colorScheme.surfaceVariant,
     lifted: Boolean = false,
+    shape: Shape = CircleShape,
     content: @Composable BoxScope.() -> Unit,
 ) {
     FocusCard(
         onClick = onClick,
         onLongClick = onLongClick,
         modifier = modifier.aspectRatio(1f),
-        shape = CircleShape,
+        shape = shape,
         focusedScale = if (lifted) 1.18f else 1.1f,
         borderWidth = if (lifted) 4.dp else 3.dp,
         borderColor = if (lifted) MaterialTheme.colorScheme.primary else Color.White,
@@ -152,6 +153,7 @@ fun FocusCard(
     LaunchedEffect(focusedScale) { if (focused.value) scale.animateTo(focusedScale, ZoomIn) }
     // [0]: OK went down on this card; [1]: its long press already fired (no click on release).
     val keys = remember { BooleanArray(2) }
+    val longJob = remember { arrayOfNulls<kotlinx.coroutines.Job>(1) }
     Box(
         modifier
             .onFocusChanged { f ->
@@ -165,10 +167,19 @@ fun FocusCard(
                 val native = e.nativeKeyEvent
                 when (native.action) {
                     android.view.KeyEvent.ACTION_DOWN -> {
-                        if (native.repeatCount == 0) { keys[0] = true; keys[1] = false }
-                        else if (keys[0] && !keys[1] && longClick != null) { keys[1] = true; longClick?.invoke() }
+                        if (native.repeatCount == 0) {
+                            keys[0] = true; keys[1] = false
+                            // Held 500 ms: long click, also where the key does not repeat (emulator, some remotes).
+                            longJob[0]?.cancel()
+                            longJob[0] = scope.launch {
+                                kotlinx.coroutines.delay(500)
+                                if (keys[0] && !keys[1] && longClick != null) { keys[1] = true; longClick?.invoke() }
+                            }
+                        }
+                        else if (keys[0] && !keys[1] && longClick != null) { keys[1] = true; longJob[0]?.cancel(); longClick?.invoke() }
                     }
                     android.view.KeyEvent.ACTION_UP -> {
+                        longJob[0]?.cancel()
                         // Only a press that started here: the release of the key that opened Home is not a click.
                         if (keys[0] && !keys[1]) click()
                         keys[0] = false
@@ -213,11 +224,12 @@ private val ZoomOut = tween<Float>(durationMillis = 500, easing = ZoomEasing)
 
 /** The app's icon as a circle (see AppImageLoader.loadRound); its name until it loads. */
 @Composable
-fun RoundAppContent(app: InstalledApp) {
+fun RoundAppContent(app: InstalledApp, square: Boolean = false, columns: Int = 9) {
     val loader = LocalAppImageLoader.current
-    val px = with(LocalDensity.current) { RoundTileSize.roundToPx() }
-    val image by produceState(initialValue = loader?.cachedRound(app), app.key, app.lastUpdateTime) {
-        value = loader?.loadRound(app, px)
+    // RoundTileSize is for 9 columns; fewer columns draw bigger tiles.
+    val px = with(LocalDensity.current) { (RoundTileSize * 9 / columns).roundToPx() }
+    val image by produceState(initialValue = loader?.cachedRound(app, px, square), app.key, app.lastUpdateTime, loader?.pack, loader?.overrides?.get(app.packageName), loader?.generation, square, px) {
+        value = loader?.loadRound(app, px, square)
     }
     val img = image
     if (img != null) {
