@@ -203,6 +203,7 @@ class AppImageLoader(context: Context, lowRam: Boolean = false) {
         val bw = bannerW; val bh = bw * 9 / 16
         val cacheKey = src.key + "@" + bw
         cache.get(cacheKey)?.let { return it }
+        if (app.isInput) return inputImage(app.label, bw, bh, round = false, square = false).also { cache.put(cacheKey, it) }
         return withContext(Dispatchers.IO) {
             val component = ComponentName(app.packageName, app.activityName)
             packImage(app, component, src, bw, bh)?.let { cache.put(cacheKey, it); return@withContext it }
@@ -237,6 +238,7 @@ class AppImageLoader(context: Context, lowRam: Boolean = false) {
         val src = source(app)
         val key = src.key + (if (square) SQUARE else ROUND) + sizePx
         cache.get(key)?.let { return it }
+        if (app.isInput) return inputImage(app.label, sizePx, sizePx, round = true, square = square).also { cache.put(key, it) }
         return withContext(Dispatchers.IO) {
             val component = ComponentName(app.packageName, app.activityName)
             packDrawable(app, component, src)?.let { (d, p) ->
@@ -414,6 +416,38 @@ class AppImageLoader(context: Context, lowRam: Boolean = false) {
     }
 
     // The generation keeps an image drawn from a pack's old version out of the fresh entries.
+
+    /**
+     * An input tile: the inputs icon on the dark pack backdrop; banners also write the input's name
+     * (HDMI 1, Game console…) under it, since every input shares the same icon.
+     */
+    private fun inputImage(label: String, w: Int, h: Int, round: Boolean, square: Boolean): AppImage {
+        val out = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(out)
+        if (round) canvas.clipTile(w.toFloat(), square)
+        canvas.drawColor(PACK_BACKDROP)
+        val icon = androidx.core.content.ContextCompat.getDrawable(appContext, app.fugueti.launcher.tv.R.drawable.ic_inputs)?.mutate()
+        icon?.setTint(android.graphics.Color.WHITE)
+        if (round) {
+            val inset = w / 4
+            icon?.setBounds(inset, inset, w - inset, h - inset)
+            icon?.draw(canvas)
+        } else {
+            val s = h * 2 / 5
+            val top = h / 7
+            icon?.setBounds((w - s) / 2, top, (w + s) / 2, top + s)
+            icon?.draw(canvas)
+            val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+                color = android.graphics.Color.WHITE
+                textSize = h * 0.17f
+                textAlign = android.graphics.Paint.Align.CENTER
+            }
+            val text = android.text.TextUtils.ellipsize(label, android.text.TextPaint(paint), w * 0.9f, android.text.TextUtils.TruncateAt.END).toString()
+            canvas.drawText(text, w / 2f, h * 0.84f, paint)
+        }
+        out.prepareToDraw()
+        return AppImage(out.asImageBitmap(), isBanner = true)
+    }
 
     private fun Drawable.render(w: Int, h: Int, isBanner: Boolean): AppImage {
         val bitmap = toBitmap(w, h, Bitmap.Config.ARGB_8888)

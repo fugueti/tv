@@ -24,11 +24,48 @@ class AppRepository(context: Context) {
     private val pm = this.context.packageManager
 
     val apps: Flow<List<InstalledApp>> =
-        packageChanges()
+        kotlinx.coroutines.flow.merge(packageChanges(), inputChanges())
             .onStart { emit(Unit) }
             .conflate()
-            .map { queryApps() }
+            .map { queryApps() + queryInputs() }
             .flowOn(Dispatchers.IO)
+
+    private val tvInputs: android.media.tv.TvInputManager? =
+        if (Build.VERSION.SDK_INT >= 21) this.context.getSystemService(Context.TV_INPUT_SERVICE) as? android.media.tv.TvInputManager else null
+
+    /**
+     * External inputs (HDMI, composite…) as tiles; tuners and HDMI-CEC devices (children of an
+     * HDMI input) are left out. Shown only when Fugueti → Apps → Inputs is on.
+     */
+    fun queryInputs(): List<InstalledApp> = runCatching {
+        tvInputs?.tvInputList.orEmpty()
+            .filter { it.isPassthroughInput && it.parentId == null && !it.isHidden(context) }
+            .map { info ->
+                val label = (info.loadCustomLabel(context) ?: info.loadLabel(context)).toString()
+                InstalledApp(
+                    packageName = INPUT_PREFIX + info.id,
+                    activityName = "",
+                    label = label,
+                    isLeanback = true,
+                    // After every app by default (install order), in the TV's own input order.
+                    firstInstallTime = Long.MAX_VALUE,
+                    inputId = info.id,
+                )
+            }
+    }.getOrDefault(emptyList())
+
+    private fun inputChanges(): Flow<Unit> = callbackFlow {
+        val manager = tvInputs
+        if (manager == null) { awaitClose { }; return@callbackFlow }
+        val callback = object : android.media.tv.TvInputManager.TvInputCallback() {
+            override fun onInputAdded(inputId: String) { trySend(Unit) }
+            override fun onInputRemoved(inputId: String) { trySend(Unit) }
+            override fun onInputUpdated(inputId: String) { trySend(Unit) }
+            override fun onTvInputInfoUpdated(inputInfo: android.media.tv.TvInputInfo) { trySend(Unit) }
+        }
+        manager.registerCallback(callback, android.os.Handler(android.os.Looper.getMainLooper()))
+        awaitClose { manager.unregisterCallback(callback) }
+    }
 
     fun queryApps(): List<InstalledApp> =
         mergeLaunchables(
@@ -93,6 +130,9 @@ class AppRepository(context: Context) {
 
 /** Base launcher id; variants (".debug", older builds) share this prefix. */
 internal const val LAUNCHER_PACKAGE = "app.fugueti.launcher.tv"
+
+/** Grid key prefix of TV input tiles (they share the apps' order and hidden lists). */
+internal const val INPUT_PREFIX = "input:"
 
 /**
  * Merges both categories: a TV (leanback) entry wins over the LAUNCHER entry of the same package;

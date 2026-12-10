@@ -43,6 +43,11 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -141,6 +146,7 @@ sealed interface SettingsRoute {
     data class BackupRestore(val uri: String, val name: String, val modified: Long) : SettingsRoute
     data object Featured : SettingsRoute
     data object RowLayout : SettingsRoute
+    data object RowOrder : SettingsRoute
     data object Sources : SettingsRoute
     data object TopBar : SettingsRoute
     /** One top bar entry: an item, or the shortcuts pill as a whole ([item] null). */
@@ -252,7 +258,8 @@ fun SettingsPanel(
                         SettingsRoute.Hex -> item { HexEditor(state.settings.wallpaperColor, viewModel::setWallpaperColor, onBack) }
                         SettingsRoute.Rows -> rowsItems(state, viewModel, onNavigate, onRequestChannels)
                         SettingsRoute.Featured -> featuredItems(state, viewModel)
-                        SettingsRoute.RowLayout -> rowLayoutItems(state, viewModel)
+                        SettingsRoute.RowLayout -> rowLayoutItems(state, viewModel, onNavigate)
+                        SettingsRoute.RowOrder -> item { RowOrderEditor(state, viewModel) }
                         SettingsRoute.Sources -> sourcesItems(state, viewModel, onRequestChannels)
                         SettingsRoute.TopBar -> topBarItems(state, viewModel, onNavigate)
                         is SettingsRoute.TopBarEdit -> topBarEditItems(route.item, state, viewModel)
@@ -321,6 +328,7 @@ private fun title(route: SettingsRoute): String = when (route) {
     is SettingsRoute.BackupRestore -> stringResource(R.string.backup_restore)
     SettingsRoute.Featured -> stringResource(R.string.featured_title)
     SettingsRoute.RowLayout -> stringResource(R.string.rows_title)
+    SettingsRoute.RowOrder -> stringResource(R.string.row_order)
     SettingsRoute.Sources -> stringResource(R.string.sources_title)
     SettingsRoute.TopBar -> stringResource(R.string.settings_top_bar)
     SettingsRoute.TopBarLook -> stringResource(R.string.topbar_look)
@@ -334,9 +342,9 @@ private fun title(route: SettingsRoute): String = when (route) {
 
 private fun LazyListScope.mainItems(onNavigate: (SettingsRoute) -> Unit) {
     if (BuildConfig.PLAY_STORE) item { DefaultHomeRow(onNavigate) }
+    item { SettingRow(R.string.settings_top_bar, stringResource(R.string.settings_top_bar_desc), chevron = true) { onNavigate(SettingsRoute.TopBar) } }
     item { SettingRow(R.string.settings_weather, stringResource(R.string.settings_weather_desc), chevron = true) { onNavigate(SettingsRoute.Weather) } }
     item { SettingRow(R.string.settings_apps, stringResource(R.string.settings_apps_desc), chevron = true) { onNavigate(SettingsRoute.Apps) } }
-    item { SettingRow(R.string.settings_top_bar, stringResource(R.string.settings_top_bar_desc), chevron = true) { onNavigate(SettingsRoute.TopBar) } }
     item { SettingRow(R.string.settings_rows, stringResource(R.string.settings_rows_desc), chevron = true) { onNavigate(SettingsRoute.Rows) } }
     item { SettingRow(R.string.settings_wallpaper, stringResource(R.string.settings_wallpaper_desc), chevron = true) { onNavigate(SettingsRoute.Wallpaper) } }
     item { SettingRow(R.string.settings_backup, stringResource(R.string.settings_backup_desc), chevron = true) { onNavigate(SettingsRoute.Backup) } }
@@ -508,6 +516,11 @@ private fun LazyListScope.appsItems(state: HomeUiState, viewModel: HomeViewModel
         })) { viewModel.setAddTile(AddTile.entries[(mode.ordinal + 1) % AddTile.entries.size]) }
     }
     item {
+        SwitchRow(R.string.input_tiles, R.string.input_tiles_desc, state.settings.inputTiles) {
+            viewModel.setInputTiles(!state.settings.inputTiles)
+        }
+    }
+    item {
         val action = state.settings.leftEdge
         SettingRow(R.string.left_edge, stringResource(when (action) {
             LeftEdge.NOTHING -> R.string.left_edge_nothing
@@ -578,13 +591,61 @@ private fun LazyListScope.rowsItems(state: HomeUiState, viewModel: HomeViewModel
 }
 
 /** Rows: shown or not (Spotlight alone), and where they sit on the home screen. */
-private fun LazyListScope.rowLayoutItems(state: HomeUiState, viewModel: HomeViewModel) {
+private fun LazyListScope.rowLayoutItems(state: HomeUiState, viewModel: HomeViewModel, onNavigate: (SettingsRoute) -> Unit) {
     val shown = state.settings.rowsShown
     item { SwitchRow(R.string.rows_visible, R.string.rows_visible_desc, shown) { viewModel.setRowsShown(!shown) } }
     item {
         SwitchRow(R.string.rows_first, R.string.rows_first_desc, state.settings.suggestionsFirst, enabled = shown) {
             viewModel.setSuggestionsFirst(!state.settings.suggestionsFirst)
         }
+    }
+    item { SettingRow(R.string.row_order, stringResource(R.string.row_order_desc), chevron = true, enabled = shown && state.rows.size > 1) { onNavigate(SettingsRoute.RowOrder) } }
+    item {
+        SettingRow(R.string.card_titles, stringResource(if (state.settings.cardTitles) R.string.card_titles_focus else R.string.card_titles_never), enabled = shown) {
+            viewModel.setCardTitles(!state.settings.cardTitles)
+        }
+    }
+}
+
+/**
+ * The home rows in their order: OK picks one up, ▲ ▼ move it, OK drops it (saved), Back drops it
+ * where it was. Same order as long press › Move row on the home screen.
+ */
+@Composable
+private fun RowOrderEditor(state: HomeUiState, viewModel: HomeViewModel) {
+    // Keyed by the row keys, not the list: a channel refresh with the same rows keeps the pick in progress.
+    val saved = state.rows.map { it.key }
+    var order by remember(saved) { mutableStateOf(saved) }
+    var picked by remember { mutableStateOf<String?>(null) }
+    val titles = state.rows.associate { it.key to it.title }
+    val focus = remember { mutableMapOf<String, FocusRequester>() }
+    LaunchedEffect(order) { picked?.let { k -> runCatching { focus[k]?.requestFocus() } } }
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text(stringResource(R.string.row_order_hint), fontSize = 14.sp, color = Color.White.copy(alpha = 0.7f), modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
+        order.forEachIndexed { i, k -> key(k) {
+            val isPicked = picked == k
+            ListItem(
+                selected = isPicked,
+                onClick = {
+                    if (isPicked) { viewModel.setRowOrder(order); picked = null } else picked = k
+                },
+                headlineContent = { Text(titles[k].orEmpty(), maxLines = 1) },
+                supportingContent = { Text(stringResource(R.string.topbar_position_value, i + 1, order.size)) },
+                trailingContent = { if (isPicked) Text("▲▼", fontSize = 18.sp) },
+                modifier = Modifier.focusRequester(focus.getOrPut(k) { FocusRequester() }).onPreviewKeyEvent { e ->
+                    if (!isPicked) return@onPreviewKeyEvent false
+                    val down = e.type == KeyEventType.KeyDown
+                    when (e.key) {
+                        Key.DirectionUp, Key.DirectionDown -> {
+                            if (down) order = app.fugueti.launcher.tv.data.moveItem(order, k, if (e.key == Key.DirectionUp) -1 else 1)
+                            true
+                        }
+                        Key.Back -> { if (!down) { order = saved; picked = null }; true }
+                        else -> false
+                    }
+                },
+            )
+        } }
     }
 }
 
@@ -825,6 +886,12 @@ private fun LazyListScope.weatherItems(state: HomeUiState, viewModel: HomeViewMo
     val s = state.settings
     // Everything below "Show weather" only applies to the weather: disabled while it is off.
     val on = s.weatherEnabled
+    item {
+        val layout = s.topBar
+        SettingRow(R.string.topbar_clock_side, stringResource(if (layout.clockLeft) R.string.side_left else R.string.side_right)) {
+            viewModel.setTopBar(layout.copy(clockLeft = !layout.clockLeft))
+        }
+    }
     item { SettingRow(R.string.clock_style, chevron = true) { onNavigate(SettingsRoute.ClockStyles) } }
     item { SwitchRow(R.string.weather_show, null, s.weatherEnabled) { viewModel.setWeatherEnabled(!s.weatherEnabled) } }
     item {

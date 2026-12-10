@@ -427,12 +427,13 @@ fun HomeScreen(
                             listOfNotNull(
                                 MenuAction(R.string.menu_move, R.drawable.ic_menu_move) { viewModel.startMove(app.packageName) },
                                 MenuAction(R.string.menu_hide, R.drawable.ic_menu_hide) { viewModel.setVisible(app, false) },
-                                MenuAction(R.string.menu_change_icon, R.drawable.ic_menu_image) {
+                                // An input tile is not an app: no icon, info or uninstall.
+                                if (app.isInput) null else MenuAction(R.string.menu_change_icon, R.drawable.ic_menu_image) {
                                     iconEdited = app.packageName
                                     settingsStack = listOf(SettingsRoute.AppIcon(app.packageName))
                                 },
-                                MenuAction(R.string.menu_info, R.drawable.ic_menu_info) { system.openAppInfo(app.packageName) },
-                                MenuAction(R.string.menu_uninstall, R.drawable.ic_menu_uninstall) { system.uninstall(app.packageName) },
+                                if (app.isInput) null else MenuAction(R.string.menu_info, R.drawable.ic_menu_info) { system.openAppInfo(app.packageName) },
+                                if (app.isInput) null else MenuAction(R.string.menu_uninstall, R.drawable.ic_menu_uninstall) { system.uninstall(app.packageName) },
                             )
                         },
                         onMove = viewModel::moveBy,
@@ -559,6 +560,15 @@ fun HomeScreen(
                             },
                             onMoveRow = viewModel::moveRowBy,
                             onDropRow = { viewModel.endRowMove(save = true) },
+                            showTitle = state.settings.cardTitles,
+                            onStartMove = { viewModel.startRowMove(row.key) },
+                            onHideRow = {
+                                scope.launch {
+                                    withFrameNanos { }
+                                    if (!focusManager.moveFocus(FocusDirection.Down)) focusManager.moveFocus(FocusDirection.Up)
+                                    viewModel.setRowVisible(row, false)
+                                }
+                            },
                         )
                         }
                         }

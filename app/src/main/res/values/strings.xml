@@ -260,4 +260,15 @@
     <string name="add_tile_always_show">Always show</string>
     <string name="screensaver_off">Turn on a screensaver first</string>
     <string name="icon_follow_pack">Icon pack</string>
+    <string name="topbar_clock_side">Clock side</string>
+    <string name="side_left">Left</string>
+    <string name="side_right">Right</string>
+    <string name="card_titles">Card titles</string>
+    <string name="card_titles_focus">On focus</string>
+    <string name="card_titles_never">Never</string>
+    <string name="row_order">Order</string>
+    <string name="row_order_desc">Move rows up or down</string>
+    <string name="row_order_hint">OK picks a row up · ▲ ▼ move · OK saves · Back cancels</string>
+    <string name="input_tiles">Inputs</string>
+    <string name="input_tiles_desc">HDMI and other TV inputs as tiles in the grid</string>
 </resources>

@@ -136,4 +136,8 @@ data class LauncherSettings(
     val featuredDismissed: Set<String> = emptySet(),
     val addTile: AddTile = AddTile.SHOWN,
     val leftEdge: LeftEdge = LeftEdge.NOTHING,
+    /** Title of the focused suggestion card under its row. */
+    val cardTitles: Boolean = true,
+    /** TV inputs (HDMI…) as tiles in the app grid. */
+    val inputTiles: Boolean = false,
 )

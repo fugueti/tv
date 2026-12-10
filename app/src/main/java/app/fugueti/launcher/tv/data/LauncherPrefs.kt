@@ -45,7 +45,7 @@ class LauncherPrefs(context: Context) {
             wallpaperColor = p[WALLPAPER_COLOR] ?: defaults.wallpaperColor,
             wallpaperPlugin = p[WALLPAPER_PLUGIN],
             topBar = TopBarLayout.decode(decodeList(p[TOPBAR_PILLS]), decodeList(p[TOPBAR_SHORTCUTS]), p[TOPBAR_HIDDEN].orEmpty(),
-                p[TOPBAR_SIZE], p[TOPBAR_OPACITY], p[TOPBAR_TINT]),
+                p[TOPBAR_SIZE], p[TOPBAR_OPACITY], p[TOPBAR_TINT], p[TOPBAR_CLOCK_LEFT]),
             rowsEnabled = p[ROWS_ENABLED] ?: defaults.rowsEnabled,
             profileAccount = p[PROFILE_ACCOUNT],
             appStyle = enumOr(p[APP_STYLE], defaults.appStyle),
@@ -59,6 +59,8 @@ class LauncherPrefs(context: Context) {
             featuredCount = p[FEATURED_COUNT] ?: defaults.featuredCount,
             featuredDismissed = activeDismissed(p[FEATURED_DISMISSED].orEmpty(), java.time.LocalDate.now().toEpochDay()),
             suggestionsFirst = p[SUGGESTIONS_FIRST] ?: defaults.suggestionsFirst,
+            cardTitles = p[CARD_TITLES] ?: defaults.cardTitles,
+            inputTiles = p[INPUT_TILES] ?: defaults.inputTiles,
             rowsShown = p[ROWS_SHOWN] ?: defaults.rowsShown,
             customWallpaperVersion = p[CUSTOM_VERSION] ?: 0L,
             rowOrder = decodeList(p[ROW_ORDER]),
@@ -112,9 +114,10 @@ class LauncherPrefs(context: Context) {
         it[TOPBAR_SIZE] = layout.size
         it[TOPBAR_OPACITY] = layout.opacity
         it[TOPBAR_TINT] = layout.tint.name
+        it[TOPBAR_CLOCK_LEFT] = layout.clockLeft
     }
 
-    suspend fun resetTopBar() = edit { listOf(TOPBAR_PILLS, TOPBAR_SHORTCUTS, TOPBAR_HIDDEN, TOPBAR_SIZE, TOPBAR_OPACITY, TOPBAR_TINT).forEach { k -> it.remove(k) } }
+    suspend fun resetTopBar() = edit { listOf(TOPBAR_PILLS, TOPBAR_SHORTCUTS, TOPBAR_HIDDEN, TOPBAR_SIZE, TOPBAR_OPACITY, TOPBAR_TINT, TOPBAR_CLOCK_LEFT).forEach { k -> it.remove(k) } }
 
     suspend fun setWallpaperPlugin(component: String) = edit {
         it[WALLPAPER_PLUGIN] = component
@@ -229,12 +232,14 @@ class LauncherPrefs(context: Context) {
 
     suspend fun setFeaturedCount(count: Int) = edit { it[FEATURED_COUNT] = count }
     suspend fun setSuggestionsFirst(first: Boolean) = edit { it[SUGGESTIONS_FIRST] = first }
+    suspend fun setCardTitles(on: Boolean) = edit { it[CARD_TITLES] = on }
+    suspend fun setInputTiles(on: Boolean) = edit { it[INPUT_TILES] = on }
 
     suspend fun setRowsShown(shown: Boolean) = edit { it[ROWS_SHOWN] = shown }
     /** Brings every dismissed series back to the spotlight. */
     /** Suggestions back to install defaults: switches, Spotlight dismissals, rows' order and sources. */
     suspend fun resetSuggestions() = edit {
-        listOf(ROWS_ENABLED, ROWS_SHOWN, SUGGESTIONS_FIRST, FEATURED_ENABLED, FEATURED_COUNT, FEATURED_DISMISSED, ROW_ORDER, REMOVED_ROWS).forEach { k -> it.remove(k) }
+        listOf(ROWS_ENABLED, ROWS_SHOWN, SUGGESTIONS_FIRST, CARD_TITLES, FEATURED_ENABLED, FEATURED_COUNT, FEATURED_DISMISSED, ROW_ORDER, REMOVED_ROWS).forEach { k -> it.remove(k) }
     }
 
     suspend fun restoreFeatured() = edit { it.remove(FEATURED_DISMISSED) }
@@ -293,6 +298,7 @@ class LauncherPrefs(context: Context) {
         val TOPBAR_SIZE = intPreferencesKey("topbar_size")
         val TOPBAR_OPACITY = intPreferencesKey("topbar_opacity")
         val TOPBAR_TINT = stringPreferencesKey("topbar_tint")
+        val TOPBAR_CLOCK_LEFT = booleanPreferencesKey("topbar_clock_left")
         val ROWS_ENABLED = booleanPreferencesKey("rows_enabled")
         val PROFILE_ACCOUNT = stringPreferencesKey("profile_account")
         const val BACKUP_FORMAT = "fugueti-tv-backup"
@@ -309,6 +315,8 @@ class LauncherPrefs(context: Context) {
         val FEATURED_COUNT = intPreferencesKey("featured_count")
         val FEATURED_DISMISSED = stringSetPreferencesKey("featured_dismissed")
         val SUGGESTIONS_FIRST = booleanPreferencesKey("suggestions_first")
+        val CARD_TITLES = booleanPreferencesKey("card_titles")
+        val INPUT_TILES = booleanPreferencesKey("input_tiles")
         val ROWS_SHOWN = booleanPreferencesKey("rows_shown")
         val CUSTOM_VERSION = longPreferencesKey("wallpaper_custom_version")
         val ROW_ORDER = stringPreferencesKey("row_order")

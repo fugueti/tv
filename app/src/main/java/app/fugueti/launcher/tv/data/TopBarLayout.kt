@@ -35,6 +35,8 @@ data class TopBarLayout(
     /** Index into [OPACITIES]. */
     val opacity: Int = DEFAULT_OPACITY,
     val tint: PillTint = PillTint.FROST,
+    /** Clock and weather on the left, the pills on the right (mirrored bar). */
+    val clockLeft: Boolean = false,
 ) {
     val scale: Float get() = SIZES[size.coerceIn(SIZES.indices)]
     val alpha: Float get() = OPACITIES[opacity.coerceIn(OPACITIES.indices)]
@@ -82,7 +84,7 @@ data class TopBarLayout(
         /** From the saved names; unknown names dropped, missing ones added back in default order. */
         fun decode(
             pills: List<String>, shortcuts: List<String>, hidden: Set<String>,
-            size: Int?, opacity: Int?, tint: String?,
+            size: Int?, opacity: Int?, tint: String?, clockLeft: Boolean? = null,
         ): TopBarLayout = TopBarLayout(
             pills = complete(pills, TopBarPill.entries) { TopBarPill.valueOf(it) },
             shortcuts = complete(shortcuts, TopBarPill.SHORTCUTS.items) { TopBarItem.valueOf(it) },
@@ -92,6 +94,7 @@ data class TopBarLayout(
             size = size?.coerceIn(SIZES.indices) ?: DEFAULT_SIZE,
             opacity = opacity?.coerceIn(OPACITIES.indices) ?: DEFAULT_OPACITY,
             tint = tint?.let { runCatching { PillTint.valueOf(it) }.getOrNull() } ?: PillTint.FROST,
+            clockLeft = clockLeft ?: false,
         )
 
         private fun <T : Any> complete(saved: List<String>, all: List<T>, parse: (String) -> T): List<T> {

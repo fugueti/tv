@@ -42,6 +42,8 @@ internal fun buildHomeState(
     rowMove: RowMoveState? = null,
 ): HomeUiState {
     val order = move?.order ?: settings.order
+    // Input tiles only with Fugueti → Apps → Inputs on (also left out of the show/hide list).
+    val apps = if (settings.inputTiles) apps else apps.filter { !it.isInput }
     return HomeUiState(
         loading = false,
         apps = arrangeApps(apps, settings, order),

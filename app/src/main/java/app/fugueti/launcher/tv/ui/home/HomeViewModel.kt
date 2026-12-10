@@ -184,6 +184,10 @@ class HomeViewModel(
     fun setFeaturedEnabled(enabled: Boolean) = launch { prefs.setFeaturedEnabled(enabled) }
     fun setFeaturedCount(count: Int) = launch { prefs.setFeaturedCount(count) }
     fun setSuggestionsFirst(first: Boolean) = launch { prefs.setSuggestionsFirst(first) }
+    fun setCardTitles(on: Boolean) = launch { prefs.setCardTitles(on) }
+    fun setInputTiles(on: Boolean) = launch { prefs.setInputTiles(on) }
+    /** Saves the order from Fugueti > Suggestions > Rows > Order. */
+    fun setRowOrder(order: List<String>) = launch { prefs.setRowOrder(order) }
     fun setRowsShown(shown: Boolean) = launch { prefs.setRowsShown(shown) }
     /** Hides this series from the spotlight for 30 days (the X on the spotlight). */
     fun dismissFeatured(item: app.fugueti.launcher.tv.data.Featured) = launch { prefs.dismissFeatured(listOf(FeaturedRepository.seriesKey(item.program))) }

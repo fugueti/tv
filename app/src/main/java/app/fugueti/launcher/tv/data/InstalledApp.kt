@@ -18,11 +18,16 @@ data class InstalledApp(
     val lastUpdateTime: Long = 0L,
     /** Default grid order: apps installed first appear first. */
     val firstInstallTime: Long = 0L,
+    /** A TV input (HDMI…) shown as a tile: [packageName] is "input:<id>", opened by its passthrough URI. */
+    val inputId: String? = null,
 ) {
     val key: String get() = "$packageName/$activityName"
+    val isInput: Boolean get() = inputId != null
 
     fun launchIntent(): Intent =
-        Intent(Intent.ACTION_MAIN)
+        if (inputId != null) Intent(Intent.ACTION_VIEW, android.media.tv.TvContract.buildChannelUriForPassthroughInput(inputId))
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        else Intent(Intent.ACTION_MAIN)
             .addCategory(if (isLeanback) Intent.CATEGORY_LEANBACK_LAUNCHER else Intent.CATEGORY_LAUNCHER)
             .setClassName(packageName, activityName)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)

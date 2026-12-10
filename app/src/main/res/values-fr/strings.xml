@@ -242,4 +242,15 @@
     <string name="add_tile_always_show">Toujours afficher</string>
     <string name="screensaver_off">Activez d\'abord un économiseur d\'écran</string>
     <string name="icon_follow_pack">Du pack d\'icônes</string>
+    <string name="topbar_clock_side">Côté de l\'horloge</string>
+    <string name="side_left">Gauche</string>
+    <string name="side_right">Droite</string>
+    <string name="card_titles">Titres des cartes</string>
+    <string name="card_titles_focus">Au focus</string>
+    <string name="card_titles_never">Jamais</string>
+    <string name="row_order">Ordre</string>
+    <string name="row_order_desc">Monter ou descendre les rangées</string>
+    <string name="row_order_hint">OK prend une rangée · ▲ ▼ déplacer · OK enregistre · Retour annule</string>
+    <string name="input_tiles">Entrées</string>
+    <string name="input_tiles_desc">HDMI et autres entrées du téléviseur en tuiles dans la grille</string>
 </resources>

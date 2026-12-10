@@ -242,4 +242,15 @@
     <string name="add_tile_always_show">Mostrar siempre</string>
     <string name="screensaver_off">Activa primero un protector de pantalla</string>
     <string name="icon_follow_pack">Del pack de iconos</string>
+    <string name="topbar_clock_side">Lado del reloj</string>
+    <string name="side_left">Izquierda</string>
+    <string name="side_right">Derecha</string>
+    <string name="card_titles">Títulos de las tarjetas</string>
+    <string name="card_titles_focus">Al enfocar</string>
+    <string name="card_titles_never">Nunca</string>
+    <string name="row_order">Orden</string>
+    <string name="row_order_desc">Mover filas arriba o abajo</string>
+    <string name="row_order_hint">OK toma una fila · ▲ ▼ mover · OK guarda · Atrás cancela</string>
+    <string name="input_tiles">Entradas</string>
+    <string name="input_tiles_desc">HDMI y otras entradas del televisor como mosaicos en la cuadrícula</string>
 </resources>

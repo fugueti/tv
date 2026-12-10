@@ -242,4 +242,15 @@
     <string name="add_tile_always_show">Mostra sempre</string>
     <string name="screensaver_off">Attiva prima un salvaschermo</string>
     <string name="icon_follow_pack">Dal pacchetto icone</string>
+    <string name="topbar_clock_side">Lato dell\'orologio</string>
+    <string name="side_left">Sinistra</string>
+    <string name="side_right">Destra</string>
+    <string name="card_titles">Titoli delle schede</string>
+    <string name="card_titles_focus">Con il focus</string>
+    <string name="card_titles_never">Mai</string>
+    <string name="row_order">Ordine</string>
+    <string name="row_order_desc">Sposta le righe su o giù</string>
+    <string name="row_order_hint">OK prende una riga · ▲ ▼ sposta · OK salva · Indietro annulla</string>
+    <string name="input_tiles">Ingressi</string>
+    <string name="input_tiles_desc">HDMI e altri ingressi della TV come riquadri nella griglia</string>
 </resources>

@@ -159,7 +159,8 @@ class MainActivity : ComponentActivity() {
             startActivity(app.launchIntent())
             PluginWallpapers.onAppLaunched(app.packageName)
         } catch (_: ActivityNotFoundException) {
-            toast(getString(R.string.error_launch, app.label))
+            // No TV app takes the input's passthrough URI: the system's input list instead.
+            if (app.isInput) system.openInputs() else toast(getString(R.string.error_launch, app.label))
         } catch (_: SecurityException) {
             toast(getString(R.string.error_launch, app.label))
         }

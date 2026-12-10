@@ -134,10 +134,27 @@ fun TopBar(
     scrolled: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
+    // Only the icon row sets the bar's height: the clock and weather hang below it into the
+    // free space beside the "Apps" title, so the grid does not move down.
+    val density = LocalDensity.current
+    val clockLeft = layout.clockLeft
+    val clock: @Composable () -> Unit = {
+        Box(Modifier.height(LabelClearance).wrapContentHeight(Alignment.Top, unbounded = true)) {
+            ClockWeather(
+                clockLayout, clockStyle, weather,
+                weatherAlpha = animateFloatAsState(if (scrolled) 0f else 1f, label = "weatherAlpha").value,
+                alignStart = clockLeft,
+                modifier = Modifier.onSizeChanged { onOverflow(with(density) { it.height.toDp() } - LabelClearance) },
+            )
+        }
+    }
     Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
-        // Profile, shortcuts and search on the left; all centered on the 72 dp icon row (the focus
+        // Clock side (Fugueti > Top bar > Look): mirrored, the pills keep their order but sit on the right.
+        if (clockLeft) { clock(); Spacer(Modifier.width(24.dp)) }
+        // Profile, shortcuts and search; all centered on the 72 dp icon row (the focus
         // labels of the shortcuts hang below it).
-        Row(Modifier.weight(1f), verticalAlignment = Alignment.Top) {
+        Row(Modifier.weight(1f), verticalAlignment = Alignment.Top,
+            horizontalArrangement = if (clockLeft) Arrangement.End else Arrangement.Start) {
           // Size (Fugueti > Top bar > Look) scales every dp and sp of the pills; color and opacity tint their background.
           // Long-press menu (Move, Hide) and move mode for every entry of the bar.
           var menuFor by remember { mutableStateOf<TopBarItem?>(null) }
@@ -271,17 +288,7 @@ fun TopBar(
           }
         }
 
-        Spacer(Modifier.width(24.dp))
-        // Only the icon row sets the bar's height: the clock and weather hang below it into the
-        // free space right of the "Apps" title, so the grid does not move down.
-        val density = LocalDensity.current
-        Box(Modifier.height(LabelClearance).wrapContentHeight(Alignment.Top, unbounded = true)) {
-            ClockWeather(
-                clockLayout, clockStyle, weather,
-                weatherAlpha = animateFloatAsState(if (scrolled) 0f else 1f, label = "weatherAlpha").value,
-                modifier = Modifier.onSizeChanged { onOverflow(with(density) { it.height.toDp() } - LabelClearance) },
-            )
-        }
+        if (!clockLeft) { Spacer(Modifier.width(24.dp)); clock() }
     }
 }
 
@@ -566,24 +573,33 @@ fun ClockWeather(
     weather: Weather?,
     modifier: Modifier = Modifier,
     weatherAlpha: Float = 1f,
+    /** Clock on the left of the bar: everything aligns to its start edge and overflows to the right. */
+    alignStart: Boolean = false,
 ) {
+    val h = if (alignStart) Alignment.Start else Alignment.End
+    val box = if (alignStart) Alignment.CenterStart else Alignment.CenterEnd
     if (layout == ClockLayout.BESIDE || layout == ClockLayout.BLOCK) {
         // Full block: the same row as "Beside the clock", with the details under the clock.
-        Column(modifier, horizontalAlignment = Alignment.End) {
+        Column(modifier, horizontalAlignment = h) {
             Row(
                 Modifier.heightIn(min = IconRowHeight),
                 verticalAlignment = Alignment.Top,
                 horizontalArrangement = Arrangement.spacedBy(16.dp),
             ) {
                 // Weather stays centered on the icon row even when the date below makes the clock taller.
-                if (weather != null) Box(Modifier.height(IconRowHeight), contentAlignment = Alignment.Center) {
-                    TemperatureWithIcon(weather, clockStyle)
+                val temp: @Composable () -> Unit = {
+                    if (weather != null) Box(Modifier.height(IconRowHeight), contentAlignment = Alignment.Center) {
+                        TemperatureWithIcon(weather, clockStyle, iconFirst = alignStart)
+                    }
                 }
-                Box(Modifier.heightIn(min = IconRowHeight), contentAlignment = Alignment.CenterEnd) { Clock(clockStyle) }
+                // The clock sits on the outer edge, the weather toward the pills.
+                if (!alignStart) temp()
+                Box(Modifier.heightIn(min = IconRowHeight), contentAlignment = box) { Clock(clockStyle) }
+                if (alignStart) temp()
             }
             if (layout == ClockLayout.BLOCK && weather != null) Column(
-                Modifier.alpha(weatherAlpha).padding(top = 4.dp).width(0.dp).wrapContentWidth(Alignment.End, unbounded = true),
-                horizontalAlignment = Alignment.End,
+                Modifier.alpha(weatherAlpha).padding(top = 4.dp).width(0.dp).wrapContentWidth(h, unbounded = true),
+                horizontalAlignment = h,
             ) {
                 DetailText(stringResource(weather.description) + " · ${weather.minTemperature}–${weather.maxTemperature}°")
                 DetailText(stringResource(R.string.weather_humidity, weather.humidity) + " · " + windText(weather))
@@ -591,17 +607,17 @@ fun ClockWeather(
         }
         return
     }
-    Column(modifier, horizontalAlignment = Alignment.End) {
-        Box(Modifier.heightIn(min = IconRowHeight), contentAlignment = Alignment.CenterEnd) { Clock(clockStyle) }
+    Column(modifier, horizontalAlignment = h) {
+        Box(Modifier.heightIn(min = IconRowHeight), contentAlignment = box) { Clock(clockStyle) }
         Spacer(Modifier.height(LabelClearance - IconRowHeight))
-        if (weather != null) Box(Modifier.alpha(weatherAlpha).width(0.dp).wrapContentWidth(Alignment.End, unbounded = true)) {
+        if (weather != null) Box(Modifier.alpha(weatherAlpha).width(0.dp).wrapContentWidth(h, unbounded = true)) {
             when (layout) {
                 ClockLayout.LINE -> Text(
                     "${weather.temperature}${unit(weather)} · ${stringResource(weather.description)} · " +
                         "${weather.minTemperature}–${weather.maxTemperature}°",
                     fontSize = 18.sp, fontWeight = FontWeight.Light, color = ClockColor, maxLines = 1,
                 )
-                ClockLayout.MINIMAL -> TemperatureWithIcon(weather, clockStyle)
+                ClockLayout.MINIMAL -> TemperatureWithIcon(weather, clockStyle, iconFirst = alignStart)
                 ClockLayout.BESIDE, ClockLayout.BLOCK -> Unit
             }
         }
@@ -611,12 +627,15 @@ fun ClockWeather(
 private fun unit(weather: Weather) = if (weather.imperial) "°F" else "°C"
 
 @Composable
-private fun TemperatureWithIcon(weather: Weather, style: ClockStyle) {
+private fun TemperatureWithIcon(weather: Weather, style: ClockStyle, iconFirst: Boolean = false) {
     // Same weight as the clock (Clock style); fixed size, matching the Small clock.
     val size = 22.sp
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        // Clock on the left: the icon follows the clock, the temperature last (HH:MM ☁ 20°C).
+        val icon: @Composable () -> Unit = { Image(painterResource(weather.icon), contentDescription = stringResource(weather.description), modifier = Modifier.size(30.dp)) }
+        if (iconFirst) icon()
         Text("${weather.temperature}${unit(weather)}", fontSize = size, fontWeight = style.weight.fontWeight(), color = ClockColor)
-        Image(painterResource(weather.icon), contentDescription = stringResource(weather.description), modifier = Modifier.size(30.dp))
+        if (!iconFirst) icon()
     }
 }
 

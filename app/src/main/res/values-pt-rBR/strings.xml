@@ -248,4 +248,15 @@
     <string name="add_tile_always_show">Mostrar sempre</string>
     <string name="screensaver_off">Ative um protetor de tela primeiro</string>
     <string name="icon_follow_pack">Do icon pack</string>
+    <string name="topbar_clock_side">Lado do relógio</string>
+    <string name="side_left">Esquerda</string>
+    <string name="side_right">Direita</string>
+    <string name="card_titles">Títulos dos cards</string>
+    <string name="card_titles_focus">Ao focar</string>
+    <string name="card_titles_never">Nunca</string>
+    <string name="row_order">Ordem</string>
+    <string name="row_order_desc">Mover fileiras para cima ou para baixo</string>
+    <string name="row_order_hint">OK pega uma fileira · ▲ ▼ move · OK salva · Voltar cancela</string>
+    <string name="input_tiles">Entradas</string>
+    <string name="input_tiles_desc">HDMI e outras entradas da TV como tiles no grid</string>
 </resources>

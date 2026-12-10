@@ -240,4 +240,15 @@
     <string name="add_tile_always_show">Immer anzeigen</string>
     <string name="screensaver_off">Aktiviere zuerst einen Bildschirmschoner</string>
     <string name="icon_follow_pack">Aus dem Icon-Pack</string>
+    <string name="topbar_clock_side">Uhrseite</string>
+    <string name="side_left">Links</string>
+    <string name="side_right">Rechts</string>
+    <string name="card_titles">Kartentitel</string>
+    <string name="card_titles_focus">Bei Fokus</string>
+    <string name="card_titles_never">Nie</string>
+    <string name="row_order">Reihenfolge</string>
+    <string name="row_order_desc">Reihen nach oben oder unten verschieben</string>
+    <string name="row_order_hint">OK nimmt eine Reihe · ▲ ▼ verschieben · OK speichert · Zurück bricht ab</string>
+    <string name="input_tiles">Eingänge</string>
+    <string name="input_tiles_desc">HDMI und andere TV-Eingänge als Kacheln im Raster</string>
 </resources>

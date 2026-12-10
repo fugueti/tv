@@ -25,7 +25,8 @@ The full guide, with screenshots and copyable commands, is at
   adb install -r FuguetiTV-<version>.release.apk
   adb shell cmd package set-home-activity app.fugueti.launcher.tv/app.fugueti.launcher.tv.MainActivity
   ```
-- **With the Downloader app:** on the TV, open Downloader, go to `fugueti.app/tv/apk`, install,
+- **With the Downloader app:** on the TV, open Downloader, go to `fugueti.app/tv/apk` (or type the
+  Downloader code `7196553`), install,
   then press **HOME** on the remote and choose **Fugueti TV** → *Always*.
 
 To see *Continue watching* and app channels, select the card under the app grid and allow access
@@ -35,7 +36,8 @@ to the TV program guide. `SHA256SUMS.txt` in each
 ## Features
 
 - **Home screen:** a Google TV-style top bar with profile, Inputs, Timer, Fugueti settings,
-  search, clock and weather. Optional shortcuts for Screensaver, Wi-Fi, Bluetooth, Sound and
+  search, clock and weather (on the right, or on the left with *Clock & Weather → Clock side*).
+  Optional shortcuts for Screensaver, Wi-Fi, Bluetooth, Sound and
   Picture; long press any top bar item to move or hide it. Wallpaper: solid color (black by default), the Fugueti illustration,
   a Live sky that follows the time of day, or your own image.
 - **App grid:** TV apps in install order, as banners, round or square icons in three sizes, with
@@ -43,7 +45,8 @@ to the TV program guide. `SHA256SUMS.txt` in each
   app info or uninstall. Icons come from any ADW/Nova/Projectivy icon pack or from your own image.
   Regular phone apps stay hidden until you turn them on in *Fugueti → Apps*, where you can also
   hide the "+" tile (or show it only when you press ▶ after the last app) and turn ◀ on the first
-  item of a row into a shortcut (screensaver, timer, inputs or settings).
+  item of a row into a shortcut (screensaver, timer, inputs or settings). Turn on *Apps → Inputs* to
+  add HDMI and other TV inputs as tiles that switch to that input.
 
   <img alt="Long-press menu on an app" src="docs/screenshot-menu.webp" width="480px">
 - **Clock:** thin, light, regular or bold; small, medium or large; optional date below or beside
@@ -53,9 +56,10 @@ to the TV program guide. `SHA256SUMS.txt` in each
   at the top of the home screen; Resume plays it, the X hides that series for 30 days
   (*Fugueti → Suggestions → Spotlight*).
 - **Google TV rows:** *Continue watching* and each app's channels (Stremio, YouTube, Netflix…).
-  Long press a poster to move or remove its row; turn each source on or off in
-  *Fugueti → Suggestions → Sources*, hide the rows and keep only the Spotlight, or put them above
-  the apps in *Suggestions → Rows*.
+  The focused card's title shows under it. Press ◀ on the first poster of a row (or long press a
+  poster) to move or hide that row, or reorder them all in *Suggestions → Rows → Order*; turn each
+  source on or off in *Fugueti → Suggestions → Sources*, hide the rows and keep only the Spotlight,
+  or put them above the apps in *Suggestions → Rows*.
 - **No ads of its own:** Fugueti adds nothing; every row an app publishes (including Sony Select
   or TCL Selected) can be turned off in *Sources*.
 - **Manufacturer menus:** Inputs and Sleep open the TV's own source list and sleep timer on TCL
