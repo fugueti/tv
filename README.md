@@ -28,6 +28,15 @@ The full guide, with screenshots and copyable commands, is at
 - **With the Downloader app:** on the TV, open Downloader, go to `fugueti.app/tv/apk` (or type the
   Downloader code `7196553`), install,
   then press **HOME** on the remote and choose **Fugueti TV** → *Always*.
+- **From Google Play (closed test):** join the
+  [fugueti-testers](https://groups.google.com/g/fugueti-testers) group, opt in at
+  [play.google.com/apps/testing/app.fugueti.launcher.play](https://play.google.com/apps/testing/app.fugueti.launcher.play)
+  and search "Fugueti" in the Play Store on the TV. The Play version updates through Google Play.
+
+If Fugueti is not the default home yet, *Fugueti → Set as default home* opens the system's own
+dialog, or shows a QR code to the ADB guide on TVs that have none. To move from the GitHub version
+to the Play version, *Backup & restore → Back up now* in the GitHub version: the Play version lists
+that backup ("From the GitHub version") and restores it.
 
 To see *Continue watching* and app channels, select the card under the app grid and allow access
 to the TV program guide. `SHA256SUMS.txt` in each
@@ -82,6 +91,8 @@ to the TV program guide. `SHA256SUMS.txt` in each
   public metadata service) to get their art and details. Turn it off in
   *Fugueti → Suggestions → Spotlight*.
 - Fugueti TV hides itself from other launchers' app lists while it is the default home screen.
+- The GitHub version shares its settings backups, read only, with the Play version of Fugueti TV
+  (`app.fugueti.launcher.play`) on the same TV, and with no other app.
 
 ## Build
 

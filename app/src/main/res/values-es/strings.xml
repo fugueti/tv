@@ -96,6 +96,7 @@
     <string name="about_developer_role">Desarrollo</string>
     <string name="about_donate">Donar</string>
     <string name="about_donate_hint">Escanea el código QR con tu billetera.</string>
+    <string name="about_donate_web_hint">Escanea el código QR para ver las formas de donar.</string>
     <string name="about_scan_link">Escanea para abrir en tu teléfono</string>
     <string name="update_checking">Buscando actualizaciones…</string>
     <string name="update_up_to_date">Fugueti está actualizado</string>
@@ -214,6 +215,7 @@
     <string name="backup_restored">Ajustes restaurados</string>
     <string name="backup_restore_failed">Este archivo no es una copia de Fugueti TV</string>
     <string name="backup_delete">Eliminar esta copia</string>
+    <string name="backup_from_github">De la versión de GitHub · %1$s</string>
     <string name="backup_deleted">Copia eliminada</string>
     <string name="backup_delete_failed">No se pudo eliminar la copia</string>
     <string name="default_home_title">Usar como pantalla de inicio</string>

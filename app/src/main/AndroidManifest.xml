@@ -96,6 +96,12 @@
             <action android:name="android.intent.action.MAIN" />
             <category android:name="android.intent.category.LAUNCHER" />
         </intent>
+        <!-- DefaultHome.isDefault: the stock Google TV home (launcherx) has no launcher entry, so without
+             this it is invisible and Fugueti wrongly thinks it is already the default home. -->
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.HOME" />
+        </intent>
     </queries>
 
     <application

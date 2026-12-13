@@ -6,15 +6,17 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import android.provider.Settings
+import app.fugueti.launcher.tv.BuildConfig
 
 /**
- * "Set as default home" (Play build only). Uses only what the system offers to any app:
+ * "Set as default home" (both builds). Uses only what the system offers to any app:
  * the home role dialog (Android 10+), else the default-apps screens in Settings. Google TV has
  * neither, so the caller then shows the fugueti.app/tv guide (ADB from a computer). Fugueti never
  * changes the default itself (see the non-invasive policy).
  */
 object DefaultHome {
-    const val GUIDE_URL = "https://fugueti.app/tv/#default-home"
+    // The site's ADB steps name each build's own package: Play method step 3, or the ADB method's step.
+    val GUIDE_URL = if (BuildConfig.PLAY_STORE) "https://fugueti.app/tv/#default-home" else "https://fugueti.app/tv/#adb-home"
 
     fun isDefault(context: Context): Boolean {
         val home = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)

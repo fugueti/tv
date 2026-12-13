@@ -143,7 +143,7 @@ sealed interface SettingsRoute {
     data object Donate : SettingsRoute
     data object Reset : SettingsRoute
     data object Backup : SettingsRoute
-    data class BackupRestore(val uri: String, val name: String, val modified: Long) : SettingsRoute
+    data class BackupRestore(val uri: String, val name: String, val modified: Long, val deletable: Boolean = true) : SettingsRoute
     data object Featured : SettingsRoute
     data object RowLayout : SettingsRoute
     data object RowOrder : SettingsRoute
@@ -341,7 +341,7 @@ private fun title(route: SettingsRoute): String = when (route) {
 // --- Screens -----------------------------------------------------------------------------------------
 
 private fun LazyListScope.mainItems(onNavigate: (SettingsRoute) -> Unit) {
-    if (BuildConfig.PLAY_STORE) item { DefaultHomeRow(onNavigate) }
+    item { DefaultHomeRow(onNavigate) }
     item { SettingRow(R.string.settings_top_bar, stringResource(R.string.settings_top_bar_desc), chevron = true) { onNavigate(SettingsRoute.TopBar) } }
     item { SettingRow(R.string.settings_weather, stringResource(R.string.settings_weather_desc), chevron = true) { onNavigate(SettingsRoute.Weather) } }
     item { SettingRow(R.string.settings_apps, stringResource(R.string.settings_apps_desc), chevron = true) { onNavigate(SettingsRoute.Apps) } }
@@ -1078,11 +1078,22 @@ private fun LazyListScope.aboutItems(system: SystemActions, onNavigate: (Setting
         val title = stringResource(R.string.about_developer)
         SettingRow(R.string.about_developer, stringResource(R.string.about_developer_role)) { link(title, DEVELOPER_URL) }
     }
-    item { SettingRow(R.string.about_donate, chevron = true) { onNavigate(SettingsRoute.Donate) } }
+    item {
+        // Play build: one QR to the website's donate section (like the phone app), no wallet addresses.
+        val title = stringResource(R.string.about_donate)
+        SettingRow(R.string.about_donate, chevron = true) {
+            onNavigate(
+                if (BuildConfig.PLAY_STORE) SettingsRoute.Qr(title, DONATE_URL, R.string.about_donate_web_hint)
+                else SettingsRoute.Donate,
+            )
+        }
+    }
 }
 
+private const val DONATE_URL = "https://fugueti.app/#donate"
+
 /**
- * Play build only: shown while Fugueti is not the default home. Opens the system's own way to
+ * Shown while Fugueti is not the default home. Opens the system's own way to
  * choose it; where the TV has none (Google TV), shows the fugueti.app/tv guide as a QR.
  */
 @Composable
@@ -1123,9 +1134,11 @@ private fun LazyListScope.backupItems(backups: List<SettingsBackup.Entry>, onNav
     items(backups, key = { it.uri.toString() }) { b ->
         ListItem(
             selected = false,
-            onClick = { onNavigate(SettingsRoute.BackupRestore(b.uri.toString(), b.name, b.modified)) },
+            onClick = { onNavigate(SettingsRoute.BackupRestore(b.uri.toString(), b.name, b.modified, deletable = !b.fromGithub)) },
             headlineContent = { Text(backupDate(b.modified)) },
-            supportingContent = { Text(b.name, maxLines = 1) },
+            supportingContent = {
+                Text(if (b.fromGithub) stringResource(R.string.backup_from_github, b.name) else b.name, maxLines = 1)
+            },
             trailingContent = { Icon(painterResource(R.drawable.ic_chevron_right), contentDescription = null) },
         )
     }
@@ -1145,7 +1158,8 @@ private fun LazyListScope.backupRestoreItems(route: SettingsRoute.BackupRestore,
     }
     item { SettingRow(R.string.reset_cancel, onClick = onCancel) }
     item { SettingRow(R.string.backup_restore, onClick = onRestore) }
-    item { SettingRow(R.string.backup_delete, route.name, onClick = onDelete) }
+    // A GitHub build backup belongs to that app: only it can delete the file.
+    if (route.deletable) item { SettingRow(R.string.backup_delete, route.name, onClick = onDelete) }
 }
 
 private fun LazyListScope.resetItems(onCancel: () -> Unit, onReset: () -> Unit) {

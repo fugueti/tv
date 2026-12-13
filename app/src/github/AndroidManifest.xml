@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- GitHub build only: shares this build's settings backups with the Google Play build (another
+     package) so a TV moving to the Play version can restore them. The provider checks the caller. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <application>
+        <provider
+            android:name=".system.BackupShareProvider"
+            android:authorities="${applicationId}.backups"
+            android:exported="true" />
+    </application>
+</manifest>

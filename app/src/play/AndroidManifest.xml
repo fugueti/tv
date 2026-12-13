@@ -4,6 +4,19 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
 
+    <!-- The dedicated Android TV track of the Play listing only accepts bundles that require leanback
+         (it also keeps phones from getting this build). The GitHub APK keeps it optional. -->
+    <uses-feature
+        android:name="android.software.leanback"
+        android:required="true"
+        tools:replace="android:required" />
+
+    <!-- SettingsBackup lists the GitHub build's backups through its BackupShareProvider. -->
+    <queries>
+        <provider android:authorities="app.fugueti.launcher.tv.backups" />
+        <provider android:authorities="app.fugueti.launcher.tv.debug.backups" />
+    </queries>
+
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" tools:node="remove" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" tools:node="remove" />
 

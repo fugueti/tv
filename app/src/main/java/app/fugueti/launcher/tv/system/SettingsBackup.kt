@@ -7,6 +7,7 @@ import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
 import android.util.Log
+import app.fugueti.launcher.tv.BuildConfig
 import app.fugueti.launcher.tv.data.LauncherPrefs
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -27,7 +28,15 @@ object SettingsBackup {
     private const val PREFIX = "fugueti-tv-"
     const val PATH = "Download/$FOLDER"
 
-    data class Entry(val uri: Uri, val name: String, val modified: Long)
+    /** [fromGithub]: made by the GitHub build on this TV, read through its BackupShareProvider. */
+    data class Entry(val uri: Uri, val name: String, val modified: Long, val fromGithub: Boolean = false)
+
+    private const val PLAY_ID = "app.fugueti.launcher.play"
+    private const val GITHUB_ID = "app.fugueti.launcher.tv"
+
+    /** The other build's package; keeps a debug suffix, so debug builds pair with debug builds. */
+    fun playPackage(githubPackage: String) = githubPackage.replaceFirst(GITHUB_ID, PLAY_ID)
+    private fun githubPackage(playPackage: String) = playPackage.replaceFirst(PLAY_ID, GITHUB_ID)
 
     /** Writes a new backup; returns its file name, or null on failure. */
     suspend fun save(context: Context, prefs: LauncherPrefs): String? = withContext(Dispatchers.IO) {
@@ -50,8 +59,29 @@ object SettingsBackup {
         }.onFailure { Log.w(TAG, "save failed", it) }.getOrNull()
     }
 
-    /** Backups this app can read, newest first. */
-    suspend fun list(context: Context): List<Entry> = withContext(Dispatchers.IO) {
+    /**
+     * Backups this app can read, newest first. The Play build also lists the GitHub build's backups
+     * on the same TV, so moving from one build to the other keeps the setup.
+     */
+    suspend fun list(context: Context): List<Entry> {
+        val own = listOwn(context)
+        if (!BuildConfig.PLAY_STORE) return own
+        return (own + listGithub(context)).sortedByDescending { it.modified }
+    }
+
+    private suspend fun listGithub(context: Context): List<Entry> = withContext(Dispatchers.IO) {
+        runCatching {
+            val base = Uri.parse("content://${githubPackage(context.packageName)}.backups")
+            val out = mutableListOf<Entry>()
+            context.contentResolver.query(base, null, null, null, null)?.use { c ->
+                while (c.moveToNext()) out += Entry(Uri.withAppendedPath(base, Uri.encode(c.getString(0))), c.getString(0), c.getLong(1), fromGithub = true)
+            }
+            out
+        }.getOrDefault(emptyList()) // GitHub build not installed, or older than 1.0.0
+    }
+
+    /** Backups this app wrote, newest first. */
+    suspend fun listOwn(context: Context): List<Entry> = withContext(Dispatchers.IO) {
         runCatching {
             if (Build.VERSION.SDK_INT >= 29) {
                 val out = mutableListOf<Entry>()
