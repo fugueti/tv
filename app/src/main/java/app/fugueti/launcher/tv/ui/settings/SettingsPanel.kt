@@ -1115,6 +1115,10 @@ private fun DefaultHomeRow(onNavigate: (SettingsRoute) -> Unit) {
         val role = DefaultHome.roleIntent(context)
         val settings = DefaultHome.settingsIntent(context)
         when {
+            // Google TV accepts the role, yet Home still opens its own launcher (its HOME filter
+            // outranks ours): skip the dialog, it would only look like it worked.
+            DefaultHome.googleTvLauncherEnabled(context) ->
+                onNavigate(SettingsRoute.Qr(title, DefaultHome.GUIDE_URL, R.string.default_home_google_tv))
             role != null -> roleRequest.launch(role)
             settings != null -> runCatching { context.startActivity(settings) }.onFailure { showGuide() }
             else -> showGuide()

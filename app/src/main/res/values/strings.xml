@@ -239,6 +239,7 @@
     <string name="default_home_title">Set as default home</string>
     <string name="default_home_desc">Use Fugueti when you press Home</string>
     <string name="default_home_guide">On this TV, the default home can only be changed from a computer. Scan for the guide.</string>
+    <string name="default_home_google_tv">Google TV keeps its own home on the Home button, even after you pick another one. Scan for the guide: a one-time setup from a computer.</string>
     <string name="home_screensaver">Screensaver</string>
     <string name="add_tile">\"+\" tile</string>
     <string name="add_tile_shown">Always</string>

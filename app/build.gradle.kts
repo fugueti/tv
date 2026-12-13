@@ -24,8 +24,8 @@ android {
         minSdk = 24
         targetSdk = 36
         // versionCode = major * 1_000_000 + minor * 10_000 + patch * 100 (same scheme as Fugueti)
-        versionCode = 1_000_100
-        versionName = "1.0.1"
+        versionCode = 1_000_200
+        versionName = "1.0.2"
     }
 
     signingConfigs {
@@ -66,8 +66,8 @@ android {
         create("play") {
             dimension = "store"
             applicationId = "app.fugueti.launcher.play"
-            versionName = "1.0.1"
-            versionCode = 1_000_100
+            versionName = "1.0.2"
+            versionCode = 1_000_200
             buildConfigField("boolean", "PLAY_STORE", "true")
         }
     }

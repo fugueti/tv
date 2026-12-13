@@ -221,6 +221,7 @@
     <string name="default_home_title">Imposta come schermata Home</string>
     <string name="default_home_desc">Apri Fugueti con il tasto Home</string>
     <string name="default_home_guide">Su questa TV la schermata Home si può cambiare solo da un computer. Scansiona per la guida.</string>
+    <string name="default_home_google_tv">Google TV mantiene la propria schermata Home sul tasto Home, anche se ne scegli un\'altra. Scansiona per la guida: una configurazione unica da un computer.</string>
     <string name="home_screensaver">Salvaschermo</string>
     <string name="add_tile">Riquadro \"+\"</string>
     <string name="add_tile_shown">Sempre</string>

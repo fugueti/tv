@@ -227,6 +227,7 @@
     <string name="default_home_title">Definir como tela inicial</string>
     <string name="default_home_desc">Usar o Fugueti ao apertar Home</string>
     <string name="default_home_guide">Nesta TV, a tela inicial padrão só pode ser trocada por um computador. Escaneie para ver o guia.</string>
+    <string name="default_home_google_tv">O Google TV mantém a tela inicial dele no botão Home, mesmo se você escolher outra. Escaneie para ver o guia: uma configuração única feita pelo computador.</string>
     <string name="home_screensaver">Protetor de tela</string>
     <string name="add_tile">Bloco \"+\"</string>
     <string name="add_tile_shown">Sempre</string>

@@ -219,6 +219,7 @@
     <string name="default_home_title">Als Startbildschirm festlegen</string>
     <string name="default_home_desc">Fugueti mit der Home-Taste öffnen</string>
     <string name="default_home_guide">Auf diesem Fernseher lässt sich der Startbildschirm nur über einen Computer ändern. Scannen für die Anleitung.</string>
+    <string name="default_home_google_tv">Google TV behält auf der Home-Taste den eigenen Startbildschirm, auch wenn du einen anderen wählst. Scannen für die Anleitung: eine einmalige Einrichtung über einen Computer.</string>
     <string name="home_screensaver">Bildschirmschoner</string>
     <string name="add_tile">Kachel „+“</string>
     <string name="add_tile_shown">Immer</string>

@@ -221,6 +221,7 @@
     <string name="default_home_title">Définir comme écran d\'accueil</string>
     <string name="default_home_desc">Ouvrir Fugueti avec la touche Accueil</string>
     <string name="default_home_guide">Sur ce téléviseur, l\'écran d\'accueil ne peut être changé que depuis un ordinateur. Scannez pour voir le guide.</string>
+    <string name="default_home_google_tv">Google TV garde son propre écran d\'accueil sur le bouton Home, même si vous en choisissez un autre. Scannez pour voir le guide : une configuration unique depuis un ordinateur.</string>
     <string name="home_screensaver">Économiseur d\'écran</string>
     <string name="add_tile">Tuile « + »</string>
     <string name="add_tile_shown">Toujours</string>

@@ -221,6 +221,7 @@
     <string name="default_home_title">Usar como pantalla de inicio</string>
     <string name="default_home_desc">Abrir Fugueti al pulsar Inicio</string>
     <string name="default_home_guide">En este televisor, la pantalla de inicio solo se puede cambiar desde un ordenador. Escanea para ver la guía.</string>
+    <string name="default_home_google_tv">Google TV mantiene su propia pantalla de inicio en el botón Home, aunque elijas otra. Escanea para ver la guía: una configuración única desde un ordenador.</string>
     <string name="home_screensaver">Salvapantallas</string>
     <string name="add_tile">Mosaico \"+\"</string>
     <string name="add_tile_shown">Siempre</string>

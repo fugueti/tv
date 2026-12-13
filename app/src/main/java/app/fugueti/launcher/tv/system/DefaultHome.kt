@@ -18,6 +18,13 @@ object DefaultHome {
     // The site's ADB steps name each build's own package: Play method step 3, or the ADB method's step.
     val GUIDE_URL = if (BuildConfig.PLAY_STORE) "https://fugueti.app/tv/#default-home" else "https://fugueti.app/tv/#adb-home"
 
+    /** Google TV's launcher: Home keeps opening it even when Fugueti holds the home role. */
+    private const val GOOGLE_TV_LAUNCHER = "com.google.android.apps.tv.launcherx"
+
+    /** Google TV with its launcher still enabled (the <queries> HOME entry makes it visible). */
+    fun googleTvLauncherEnabled(context: Context): Boolean =
+        runCatching { context.packageManager.getApplicationInfo(GOOGLE_TV_LAUNCHER, 0).enabled }.getOrDefault(false)
+
     fun isDefault(context: Context): Boolean {
         val home = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
         return context.packageManager.resolveActivity(home, PackageManager.MATCH_DEFAULT_ONLY)
