@@ -8,6 +8,12 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.animation.animateContentSize
+import androidx.compose.ui.text.rememberTextMeasurer
+import app.fugueti.launcher.tv.ui.theme.FuguetiInk
+import app.fugueti.launcher.tv.ui.theme.FuguetiLight
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.Column
@@ -61,14 +67,20 @@ import androidx.tv.material3.Surface
 import androidx.tv.material3.Text
 import kotlin.math.roundToInt
 
-data class MenuAction(@StringRes val label: Int, @DrawableRes val icon: Int, val onClick: () -> Unit)
+/**
+ * A menu entry; [text] (a folder's name...) replaces the [label] resource when set. [compact]
+ * entries go in the icon row at the top of the menu, their label showing while focused.
+ */
+data class MenuAction(@StringRes val label: Int, @DrawableRes val icon: Int, val text: String?, val compact: Boolean, val onClick: () -> Unit) {
+    constructor(@StringRes label: Int, @DrawableRes icon: Int, onClick: () -> Unit) : this(label, icon, null, false, onClick)
+    constructor(@StringRes label: Int, @DrawableRes icon: Int, text: String?, onClick: () -> Unit) : this(label, icon, text, false, onClick)
+
+    fun compact() = copy(compact = true)
+}
 
 private fun KeyEvent.isConfirmKey() =
     key == Key.DirectionCenter || key == Key.Enter || key == Key.NumPadEnter || key == Key.ButtonA
 
-private val MenuColor = Color(0xFFE6F1F4)
-private val MenuFocused = Color(0xFFBFE8EF)
-private val MenuText = Color(0xFF0B2E40)
 private val ArrowSize = 12.dp
 private const val ScrimAlpha = 0.72f
 private const val AnchorScale = 1.1f
@@ -124,15 +136,29 @@ fun AppMenu(
                         .border(3.dp, Color.White, anchorShape),
                 ) { anchorContent() }
             }
+            val measurer = rememberTextMeasurer()
+            val labelStyle = MaterialTheme.typography.titleSmall
+            val icons = actions.filter { it.compact }
+            val labels = icons.map { it.text ?: stringResource(it.label) }
+            val iconRowWidth = with(density) {
+                if (icons.isEmpty()) 0.dp else {
+                    val longest = labels.maxOf { measurer.measure(it, labelStyle).size.width }.toDp()
+                    IconItem * icons.size + IconGap * (icons.size - 1) + ItemLabelGap + longest + 14.dp - (IconItem - IconSize) / 2 + 16.dp + 8.dp
+                }
+            }
             BoxWithConstraints(Modifier.fillMaxSize().graphicsLayer { alpha = fade.value }) {
                 val grow = (AnchorScale - 1f) / 2f
                 val px = with(density) { 1.dp.toPx() }
-                val menuHeight = (ItemHeight * actions.size + 40.dp).value * px
+                val rows = actions.count { !it.compact } + if (actions.any { it.compact }) 1 else 0
+                val menuHeight = (ItemHeight * rows + 40.dp).value * px
                 val fitsBelow = anchor.bottom + anchor.height * grow + menuHeight <= constraints.maxHeight
                 val cardLeft = anchor.left - anchor.width * grow
                 val cardRight = anchor.right + anchor.width * grow
-                val menuWidth = MenuWidth.value * px
-                val gap = 14.dp.value * px
+                // Wide enough for the icon row with its longest name open in the focused pill.
+                val menuW = maxOf(MenuWidth, iconRowWidth)
+                val menuWidth = menuW.value * px
+                // The side arrow takes room too.
+                val gap = (14.dp + ArrowSize).value * px
                 // Below the card like the Sony; when it does not fit, beside it (right, else left),
                 // never over the card.
                 val placement = when {
@@ -142,16 +168,20 @@ fun AppMenu(
                 }
                 val x = when (placement) {
                     Placement.Below -> cardLeft.coerceIn(0f, (constraints.maxWidth - menuWidth).coerceAtLeast(0f))
-                    Placement.Right -> cardRight + gap
+                    Placement.Right -> cardRight + gap - ArrowSize.value * px
                     Placement.Left -> (cardLeft - gap - menuWidth).coerceAtLeast(0f)
                 }
                 val y = when (placement) {
                     Placement.Below -> anchor.bottom + anchor.height * grow + 4 * px
                     else -> (anchor.top - anchor.height * grow).coerceAtMost(constraints.maxHeight - menuHeight).coerceAtLeast(0f)
                 }
+                // Beside the card, the arrow points at the card's middle (not at the menu's top).
+                val arrowTop = with(density) {
+                    ((anchor.center.y - y) / px).dp.minus(ArrowSize).coerceIn(10.dp, (menuHeight / px).dp - ArrowSize * 2 - 10.dp)
+                }
                 Row(Modifier.offset { IntOffset(x.roundToInt(), y.roundToInt()) }) {
-                    if (placement == Placement.Right) Box(Modifier.padding(top = 18.dp).size(ArrowSize, ArrowSize * 2).background(MenuColor, ArrowLeft))
-                    Column(Modifier.width(MenuWidth)) {
+                    if (placement == Placement.Right) Box(Modifier.padding(top = arrowTop).size(ArrowSize, ArrowSize * 2).menuSurface(ArrowLeft))
+                    Column(Modifier.width(menuW)) {
                         if (placement == Placement.Below) {
                             Text(
                                 title,
@@ -161,11 +191,11 @@ fun AppMenu(
                                 overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.padding(start = 40.dp, bottom = 2.dp),
                             )
-                            Box(Modifier.padding(start = 24.dp).size(ArrowSize * 2, ArrowSize).background(MenuColor, ArrowUp))
+                            Box(Modifier.padding(start = 24.dp).size(ArrowSize * 2, ArrowSize).menuSurface(ArrowUp))
                         }
                         MenuItems(actions, firstItem, onDismiss)
                     }
-                    if (placement == Placement.Left) Box(Modifier.padding(top = 18.dp).size(ArrowSize, ArrowSize * 2).background(MenuColor, ArrowRight))
+                    if (placement == Placement.Left) Box(Modifier.padding(top = arrowTop).size(ArrowSize, ArrowSize * 2).menuSurface(ArrowRight))
                 }
             }
         }
@@ -175,17 +205,51 @@ fun AppMenu(
 
 private enum class Placement { Below, Right, Left }
 
-private val ItemHeight = 46.dp
-private val MenuWidth = 260.dp
+private val ItemHeight = 42.dp
+private val MenuWidth = 240.dp
 
 @Composable
-private fun MenuItems(actions: List<MenuAction>, firstItem: FocusRequester, onDismiss: () -> Unit) {
+private fun MenuItems(all: List<MenuAction>, firstItem: FocusRequester, onDismiss: () -> Unit) {
+    val icons = all.filter { it.compact }
+    val actions = all.filter { !it.compact }
     Column(
         Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(10.dp))
-            .background(MenuColor),
+            .menuSurface(RoundedCornerShape(22.dp))
+            .padding(8.dp),
     ) {
+        if (icons.isNotEmpty()) {
+            // Like the top bar's shortcuts: icons only; the focused one opens into a light pill with its name.
+            // Spread over the whole width like the top bar's pill: centered when no icon is open.
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
+                icons.forEachIndexed { index, action ->
+                    var focused by remember { mutableStateOf(false) }
+                    Surface(
+                        onClick = {
+                            onDismiss()
+                            action.onClick()
+                        },
+                        modifier = Modifier
+                            .height(IconItem)
+                            .onFocusChanged { focused = it.isFocused }
+                            .then(if (index == 0) Modifier.focusRequester(firstItem) else Modifier),
+                        shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(IconItem / 2)),
+                        scale = ClickableSurfaceDefaults.scale(focusedScale = 1f),
+                        colors = itemColors(),
+                    ) {
+                        Row(
+                            Modifier.fillMaxHeight().animateContentSize().padding(start = (IconItem - IconSize) / 2, end = if (focused) 14.dp else (IconItem - IconSize) / 2),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(ItemLabelGap),
+                        ) {
+                            Icon(painterResource(action.icon), contentDescription = action.text ?: stringResource(action.label), modifier = Modifier.size(IconSize))
+                            if (focused) Text(action.text ?: stringResource(action.label), style = MaterialTheme.typography.titleSmall, maxLines = 1, softWrap = false)
+                        }
+                    }
+                }
+            }
+            if (actions.isNotEmpty()) Box(Modifier.padding(vertical = 6.dp, horizontal = 4.dp).fillMaxWidth().height(1.dp).background(Color.White.copy(alpha = 0.12f)))
+        }
         actions.forEachIndexed { index, action ->
             Surface(
                 onClick = {
@@ -194,29 +258,45 @@ private fun MenuItems(actions: List<MenuAction>, firstItem: FocusRequester, onDi
                 },
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(ItemHeight)
-                    .then(if (index == 0) Modifier.focusRequester(firstItem) else Modifier),
-                shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(0.dp)),
+                    .height(IconItem)
+                    .then(if (index == 0 && icons.isEmpty()) Modifier.focusRequester(firstItem) else Modifier),
+                shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(IconItem / 2)),
                 scale = ClickableSurfaceDefaults.scale(focusedScale = 1f),
-                colors = ClickableSurfaceDefaults.colors(
-                    containerColor = Color.Transparent,
-                    contentColor = MenuText,
-                    focusedContainerColor = MenuFocused,
-                    focusedContentColor = Color.Black,
-                ),
+                colors = itemColors(),
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(18.dp),
-                    modifier = Modifier.fillMaxSize().padding(horizontal = 18.dp),
+                    horizontalArrangement = Arrangement.spacedBy(16.dp),
+                    modifier = Modifier.fillMaxSize().padding(horizontal = (IconItem - IconSize) / 2),
                 ) {
-                    Icon(painterResource(action.icon), contentDescription = null, modifier = Modifier.size(22.dp))
-                    Text(stringResource(action.label), style = MaterialTheme.typography.titleSmall)
+                    Icon(painterResource(action.icon), contentDescription = null, modifier = Modifier.size(IconSize))
+                    Text(action.text ?: stringResource(action.label), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleSmall)
                 }
             }
         }
     }
 }
+
+@Composable
+private fun itemColors() = ClickableSurfaceDefaults.colors(
+    containerColor = Color.Transparent,
+    contentColor = IdleItem,
+    focusedContainerColor = FuguetiLight,
+    focusedContentColor = FuguetiInk,
+)
+
+/** The top bar's frosted pill color and opacity (Fugueti > Top bar > Look). */
+@Composable
+private fun Modifier.menuSurface(shape: Shape): Modifier {
+    val tint = LocalPillColor.current
+    return background(tint, shape)
+}
+
+private val IdleItem = Color.White.copy(alpha = 0.82f)
+private val IconItem = 40.dp
+private val IconSize = 22.dp
+private val IconGap = 4.dp
+private val ItemLabelGap = 8.dp
 
 private val ArrowLeft = GenericShape { size, _ ->
     moveTo(0f, size.height / 2f)

@@ -50,8 +50,9 @@ to the TV program guide. `SHA256SUMS.txt` in each
   Picture; long press any top bar item to move or hide it. Wallpaper: solid color (black by default), the Fugueti illustration,
   a Live sky that follows the time of day, or your own image.
 - **App grid:** TV apps in install order, as banners, round or square icons in three sizes, with
-  labels on focus, always or never. Long press an app to open its menu: move, hide, change icon,
-  app info or uninstall. Icons come from any ADW/Nova/Projectivy icon pack or from your own image.
+  labels on focus, always or never. Long press an app to open its menu: move, add to folder, hide,
+  change icon, app info, its Play Store page or uninstall. Folders group apps in one tile that
+  opens as a row under it. Icons come from any ADW/Nova/Projectivy icon pack or from your own image.
   Regular phone apps stay hidden until you turn them on in *Fugueti → Apps*, where you can also
   hide the "+" tile (or show it only when you press ▶ after the last app) and turn ◀ on the first
   item of a row into a shortcut (screensaver, timer, inputs or settings). Turn on *Apps → Inputs* to

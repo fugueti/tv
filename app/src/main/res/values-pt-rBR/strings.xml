@@ -211,6 +211,8 @@
     <string name="topbar_position_value">%1$d de %2$d</string>
     <string name="settings_backup">Backup e restauração</string>
     <string name="settings_backup_desc">Salve suas configurações em um arquivo ou traga-as de volta</string>
+    <string name="settings_manage">Gerenciar configurações</string>
+    <string name="settings_manage_desc">Backup, restaurar ou voltar ao padrão</string>
     <string name="backup_now">Fazer backup agora</string>
     <string name="backup_now_desc">Salva um arquivo em %1$s</string>
     <string name="backup_saved">Backup salvo: %1$s</string>
@@ -262,4 +264,13 @@
     <string name="row_order_hint">OK pega uma fileira · ▲ ▼ move · OK salva · Voltar cancela</string>
     <string name="input_tiles">Entradas</string>
     <string name="input_tiles_desc">HDMI e outras entradas da TV como tiles no grid</string>
+    <!-- App folders -->
+    <string name="menu_add_to_folder">Adicionar à pasta</string>
+    <string name="menu_remove_from_folder">Tirar da pasta</string>
+    <string name="menu_rename">Renomear</string>
+    <string name="menu_remove_folder">Remover pasta</string>
+    <string name="folder_new">Nova pasta</string>
+    <string name="folder_default_name">Pasta %d</string>
+    <string name="folder_name">Nome da pasta</string>
+    <string name="folder_save">Salvar</string>
 </resources>

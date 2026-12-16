@@ -140,4 +140,6 @@ data class LauncherSettings(
     val cardTitles: Boolean = true,
     /** TV inputs (HDMI…) as tiles in the app grid. */
     val inputTiles: Boolean = false,
+    /** App folders; their apps leave the grid and show in the folder tile. */
+    val folders: List<AppFolder> = emptyList(),
 )

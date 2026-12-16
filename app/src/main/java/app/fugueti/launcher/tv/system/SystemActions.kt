@@ -144,6 +144,20 @@ class SystemActions(private val context: Context) {
         if (!startFirstResolvable(intent)) toast(R.string.unavailable)
     }
 
+    /** True when Google Play installed [packageName] (its page then opens from the app menu). */
+    fun installedFromPlay(packageName: String): Boolean = runCatching {
+        val installer = if (android.os.Build.VERSION.SDK_INT >= 30) pm.getInstallSourceInfo(packageName).installingPackageName
+            else @Suppress("DEPRECATION") pm.getInstallerPackageName(packageName)
+        installer == PLAY_STORE
+    }.getOrDefault(false)
+
+    /** The app's page in the Play Store (the TV store app), else on the web. */
+    fun openPlayStore(packageName: String) {
+        val market = Intent(Intent.ACTION_VIEW, Uri.parse("market://details?id=$packageName")).setPackage(PLAY_STORE)
+        val web = Intent(Intent.ACTION_VIEW, Uri.parse("https://play.google.com/store/apps/details?id=$packageName"))
+        if (!startFirstResolvable(market, web)) toast(R.string.unavailable)
+    }
+
     fun uninstall(packageName: String) {
         @Suppress("DEPRECATION")
         val intent = Intent(Intent.ACTION_UNINSTALL_PACKAGE, Uri.parse("package:$packageName"))
@@ -198,3 +212,5 @@ class SystemActions(private val context: Context) {
         private const val TAG = "SystemActions"
     }
 }
+
+private const val PLAY_STORE = "com.android.vending"

@@ -1,0 +1,195 @@
+package app.fugueti.launcher.tv.ui.home
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.tv.material3.Surface
+import androidx.tv.material3.ClickableSurfaceDefaults
+import androidx.tv.material3.Text
+import app.fugueti.launcher.tv.R
+import app.fugueti.launcher.tv.data.InstalledApp
+import app.fugueti.launcher.tv.ui.components.RoundAppContent
+import app.fugueti.launcher.tv.ui.theme.FuguetiFont
+
+
+/** A folder tile: its first apps' icons, 2×2 on icon tiles, in a line on banners. */
+@Composable
+fun FolderContent(folder: InstalledApp, round: Boolean, square: Boolean, columns: Int) {
+    val apps = folder.folderApps.orEmpty()
+    // The top bar's color and opacity (Fugueti > Top bar > Look), like the menus.
+    Box(Modifier.fillMaxSize().background(LocalPillColor.current), contentAlignment = Alignment.Center) {
+        if (round) {
+            // Inside a circle the 2×2 block must stay within the inscribed square.
+            Column(
+                Modifier.fillMaxSize().padding(if (square) 12.dp else 18.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                apps.take(4).chunked(2).forEach { pair ->
+                    Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        pair.forEach { MiniIcon(it, square, columns, Modifier.weight(1f)) }
+                        if (pair.size == 1) Box(Modifier.weight(1f))
+                    }
+                }
+            }
+        } else {
+            Row(Modifier.fillMaxSize().padding(horizontal = 8.dp, vertical = 12.dp), horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally),
+                verticalAlignment = Alignment.CenterVertically) {
+                apps.take(4).forEach { MiniIcon(it, square = true, columns = columns, modifier = Modifier.weight(1f, fill = false)) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun MiniIcon(app: InstalledApp, square: Boolean, columns: Int, modifier: Modifier) {
+    Box(modifier.aspectRatio(1f).clip(if (square) RoundedCornerShape(22) else CircleShape)) {
+        RoundAppContent(app, square, columns)
+    }
+}
+
+/**
+ * An open folder, under its grid row: the folder's name and its apps on the grid's own columns,
+ * over a light panel that reaches a little past the grid's edges. The first app takes the focus.
+ */
+@Composable
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+fun FolderRow(
+    folder: InstalledApp,
+    columns: Int,
+    gap: Dp,
+    rowGap: Dp,
+    tile: @Composable (index: Int, app: InstalledApp, modifier: Modifier) -> Unit,
+) {
+    val first = remember { FocusRequester() }
+    val whole = remember { BringIntoViewRequester() }
+    LaunchedEffect(folder.packageName) {
+        withFrameNanos { }
+        runCatching { first.requestFocus() }
+        // The whole folder (and its names) on screen, not only the focused tile.
+        withFrameNanos { }
+        whole.bringIntoView()
+    }
+    val rowColor = LocalPillColor.current
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val tileWidth = (maxWidth - gap * (columns - 1)) / columns
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .drawBehind {
+                    val out = 16.dp.toPx()
+                    drawRoundRect(rowColor, Offset(-out, 0f), Size(size.width + 2 * out, size.height), CornerRadius(16.dp.toPx()))
+                }
+                .bringIntoViewRequester(whole)
+                .padding(top = 12.dp, bottom = rowGap),
+        ) {
+            Text(folder.label, fontSize = 15.sp, color = Color.White.copy(alpha = 0.85f), modifier = Modifier.padding(bottom = 14.dp))
+            Column(verticalArrangement = Arrangement.spacedBy(rowGap)) {
+            folder.folderApps.orEmpty().chunked(columns).forEachIndexed { r, line ->
+                Row(horizontalArrangement = Arrangement.spacedBy(gap)) {
+                    line.forEachIndexed { c, app ->
+                        val i = r * columns + c
+                        tile(i, app, Modifier.width(tileWidth).then(if (i == 0) Modifier.focusRequester(first) else Modifier))
+                    }
+                }
+            }
+            }
+        }
+    }
+}
+
+/** Name of a new or renamed folder: the TV keyboard opens on it; OK/Done saves. */
+@Composable
+fun FolderNameDialog(initial: String, onSave: (String) -> Unit, onDismiss: () -> Unit) {
+    // Empty, with the current name as the hint: typing never has to delete it first; empty keeps it.
+    var text by remember { mutableStateOf(TextFieldValue("")) }
+    val field = remember { FocusRequester() }
+    val keyboard = LocalSoftwareKeyboardController.current
+    val save = { onSave(text.text); onDismiss() }
+    Dialog(onDismissRequest = onDismiss) {
+        Column(
+            Modifier.width(460.dp).clip(RoundedCornerShape(16.dp)).background(Color(0xFF1C2733)).padding(24.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            Text(stringResource(R.string.folder_name), fontSize = 20.sp, color = Color.White)
+            BasicTextField(
+                value = text,
+                onValueChange = { text = it },
+                singleLine = true,
+                textStyle = TextStyle(fontFamily = FuguetiFont, color = Color.White, fontSize = 20.sp),
+                cursorBrush = SolidColor(Color.White),
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                keyboardActions = KeyboardActions(onDone = { save() }),
+                decorationBox = { inner ->
+                    Box {
+                        if (text.text.isEmpty()) Text(initial, fontSize = 20.sp, color = Color.White.copy(alpha = 0.45f))
+                        inner()
+                    }
+                },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .focusRequester(field)
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(Color.White.copy(alpha = 0.12f))
+                    .padding(16.dp),
+            )
+            Surface(
+                onClick = save,
+                shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(50)),
+                colors = ClickableSurfaceDefaults.colors(
+                    containerColor = Color.White.copy(alpha = 0.12f), contentColor = Color.White,
+                    focusedContainerColor = Color.White, focusedContentColor = Color(0xFF0B2E40),
+                ),
+                modifier = Modifier.align(Alignment.End),
+            ) {
+                Text(stringResource(R.string.folder_save), fontSize = 16.sp, modifier = Modifier.padding(horizontal = 24.dp, vertical = 10.dp))
+            }
+        }
+    }
+    LaunchedEffect(Unit) {
+        withFrameNanos { }
+        runCatching { field.requestFocus() }
+        keyboard?.show()
+    }
+}

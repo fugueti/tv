@@ -251,5 +251,5 @@ private const val PLUGIN_ROTATE_MS = 30_000L
 private const val PLUGIN_RETRY_MS = 15_000L
 private const val PLUGIN_REFRESH_MS = 30 * 60_000L
 
-private const val PLUGIN_DIM = 0.75f
+private const val PLUGIN_DIM = 0.9f
 private const val PLUGIN_DIM_MS = 300

@@ -134,7 +134,13 @@ private val HeroHeight = 196.dp
  */
 suspend fun loadFeaturedArt(file: File, fade: Color, lowRam: Boolean): ImageBitmap? = withContext(Dispatchers.IO) {
     // Decoded straight into a mutable bitmap of the final format: no ARGB copy on the side.
+    // At most ART_MAX_WIDTH wide (scaled while decoding): a 1080p backdrop is an 8 MB texture to
+    // upload and blend on every spotlight change, which dropped frames on the Sony. The art is
+    // dimmed and shaded, so 720p behind the text looks the same.
+    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    BitmapFactory.decodeFile(file.path, bounds)
     val opts = BitmapFactory.Options().apply {
+        if (bounds.outWidth > ART_MAX_WIDTH) { inScaled = true; inDensity = bounds.outWidth; inTargetDensity = ART_MAX_WIDTH }
         inMutable = true
         inPreferredConfig = if (lowRam) Bitmap.Config.RGB_565 else Bitmap.Config.ARGB_8888
     }
@@ -157,3 +163,6 @@ suspend fun loadFeaturedArt(file: File, fade: Color, lowRam: Boolean): ImageBitm
     out.prepareToDraw()
     out.asImageBitmap()
 }
+
+/** Widest decoded spotlight art (px); larger files are scaled down while decoding. */
+private const val ART_MAX_WIDTH = 1280

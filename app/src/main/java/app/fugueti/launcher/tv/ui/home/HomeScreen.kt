@@ -47,6 +47,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import app.fugueti.launcher.tv.data.FOLDER_PREFIX
+import app.fugueti.launcher.tv.data.moveItem
+import androidx.compose.ui.layout.layout
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.ui.text.style.TextAlign
@@ -128,6 +131,13 @@ fun HomeScreen(
 ) {
     var settingsStack by remember { mutableStateOf<List<SettingsRoute>>(emptyList()) }
     var menuFor by remember { mutableStateOf<String?>(null) }
+    // App folders: the open one (shown as a row under its tile), the app whose menu lists the
+    // folders (Add to folder), and the folder being named.
+    var openFolder by remember { mutableStateOf<String?>(null) }
+    var folderPickFor by remember { mutableStateOf<String?>(null) }
+    var naming by remember { mutableStateOf<Pair<String, String>?>(null) }
+    // Move inside an open folder: the app being moved and the folder's temporary order.
+    var folderMove by remember { mutableStateOf<Pair<String, List<String>>?>(null) }
     var programMenu by remember { mutableStateOf<Pair<String, Long>?>(null) }
     val firstTile = remember { FocusRequester() }
     val firstRow = remember { FocusRequester() }
@@ -139,7 +149,8 @@ fun HomeScreen(
     val tileFocus = remember { mutableMapOf<String, FocusRequester>() }
     // Apps that left the grid drop their requester.
     LaunchedEffect(state.apps) {
-        val shown = state.apps.mapTo(HashSet()) { it.packageName }
+        // Apps inside folders keep theirs (the open folder's tiles use them).
+        val shown = state.apps.flatMapTo(HashSet()) { listOf(it.packageName) + it.folderApps.orEmpty().map { a -> a.packageName } }
         tileFocus.keys.retainAll(shown)
     }
     var topBarMoving by remember { mutableStateOf<app.fugueti.launcher.tv.data.TopBarItem?>(null) }
@@ -187,6 +198,9 @@ fun HomeScreen(
             menuFor = null
             programMenu = null
             addMenu = false
+            openFolder = null
+            naming = null
+            folderMove = null
             homeCount++
             iconEdited = null
             if (topBarMoving != null) topBarMoveStart?.let(viewModel::setTopBar)
@@ -201,6 +215,12 @@ fun HomeScreen(
 
     // On the home screen Back does nothing; in move mode it cancels.
     BackHandler(enabled = state.movingPackage != null) { viewModel.endMove(save = false) }
+    BackHandler(enabled = openFolder != null && state.movingPackage == null && folderMove == null) {
+        val key = FOLDER_PREFIX + openFolder
+        openFolder = null
+        runCatching { tileFocus[key]?.requestFocus() }
+    }
+    BackHandler(enabled = folderMove != null) { folderMove = null }
     BackHandler(enabled = state.movingRow != null) { viewModel.endRowMove(save = false) }
 
     var clockOverflow by remember { mutableStateOf(0.dp) }
@@ -218,6 +238,9 @@ fun HomeScreen(
     val endKey = if (rtl) Key.DirectionLeft else Key.DirectionRight
     val idle = settingsStack.isEmpty() && menuFor == null && programMenu == null &&
         state.movingPackage == null && state.movingRow == null && topBarMoving == null
+    // Long-press menus take the top bar's look (Fugueti > Top bar > Look: color and opacity).
+    val topBarLook = state.settings.topBar
+    CompositionLocalProvider(LocalPillColor provides Color(topBarLook.tint.rgb).copy(alpha = topBarLook.alpha)) {
     Box(Modifier.fillMaxSize().onPreviewKeyEvent { if (it.type == KeyEventType.KeyDown) { lastInput.intValue++ }; false }
         .onKeyEvent { e ->
             if (leftEdge == LeftEdge.NOTHING || !idle || e.key != startKey) return@onKeyEvent false
@@ -327,7 +350,7 @@ fun HomeScreen(
                 verticalArrangement = Arrangement.spacedBy(if (round && names == AppNames.NEVER) Gap else BannerRowGap),
                 modifier = Modifier.fillMaxSize(),
             ) {
-                if (pluginBackdrop) fullWidth("plugin-gap") { Spacer(Modifier.height(PluginGap)) }
+                if (pluginBackdrop) fullWidth("plugin-gap") { Spacer(Modifier.height(if (round) PluginGapRound else PluginGap)) }
                 if (hasFeatured) fullWidth("featured") {
                     // The index is read here, inside the item: a rotation recomposes only this item.
                     val i = featuredIndex.intValue % featured.size
@@ -379,7 +402,7 @@ fun HomeScreen(
                 val addTile = state.settings.addTile
                 // With no apps left there is no last app to reveal it from: the tile is the only way back.
                 val showAdd = state.apps.isEmpty() || addTile == AddTile.SHOWN || (addTile == AddTile.ON_RIGHT && addRevealed)
-                itemsIndexed(state.apps, key = { _, app -> app.packageName }) { index, app ->
+                val appCell: @Composable (Int, InstalledApp) -> Unit = { index, app ->
                     AppTile(
                         app = app,
                         moving = state.movingPackage == app.packageName,
@@ -418,21 +441,46 @@ fun HomeScreen(
                                 }
                             } else Modifier,
                         ),
-                        onLaunch = { onLaunch(app) },
-                        onOpenMenu = { menuFor = app.packageName },
+                        onLaunch = {
+                            if (app.isFolder) openFolder = if (openFolder == app.folderId) null else app.folderId
+                            else onLaunch(app)
+                        },
+                        onOpenMenu = { folderPickFor = null; menuFor = app.packageName },
                         onCloseMenu = { menuFor = null },
                         // Built when the menu opens, not on every recomposition of the grid.
-                        menuActions = {
+                        menuActions = menuActions@{
+                            val folderId = app.folderId
+                            if (folderId != null) return@menuActions listOf(
+                                MenuAction(R.string.menu_rename, R.drawable.ic_menu_edit) { naming = folderId to app.label },
+                                MenuAction(R.string.menu_move, R.drawable.ic_menu_move) { openFolder = null; viewModel.startMove(app.packageName) },
+                                MenuAction(R.string.menu_remove_folder, R.drawable.ic_menu_remove) { openFolder = null; viewModel.deleteFolder(folderId) },
+                            )
+                            // Add to folder → the same menu again, listing the folders.
+                            if (folderPickFor == app.packageName) return@menuActions state.settings.folders.map { f ->
+                                MenuAction(0, R.drawable.ic_folder, f.name) {
+                                    viewModel.addToFolder(app.packageName, f.id)
+                                    // The app leaves the grid: focus goes to the folder, not to the top bar.
+                                    scope.launch { repeat(3) { withFrameNanos { } }; runCatching { tileFocus[f.key]?.requestFocus() } }
+                                }
+                            } + MenuAction(R.string.folder_new, R.drawable.ic_add) {
+                                val name = context.getString(R.string.folder_default_name, state.settings.folders.size + 1)
+                                naming = viewModel.createFolder(app.packageName, name) to name
+                            }
                             // Always offered: without an icon pack, any picture can still be chosen.
                             listOfNotNull(
-                                MenuAction(R.string.menu_move, R.drawable.ic_menu_move) { viewModel.startMove(app.packageName) },
-                                MenuAction(R.string.menu_hide, R.drawable.ic_menu_hide) { viewModel.setVisible(app, false) },
+                                MenuAction(R.string.menu_move, R.drawable.ic_menu_move) { openFolder = null; viewModel.startMove(app.packageName) }.compact(),
+                                MenuAction(R.string.menu_add_to_folder, R.drawable.ic_folder) {
+                                    scope.launch { withFrameNanos { }; folderPickFor = app.packageName; menuFor = app.packageName }
+                                }.compact(),
+                                MenuAction(R.string.menu_hide, R.drawable.ic_menu_hide) { viewModel.setVisible(app, false) }.compact(),
                                 // An input tile is not an app: no icon, info or uninstall.
                                 if (app.isInput) null else MenuAction(R.string.menu_change_icon, R.drawable.ic_menu_image) {
                                     iconEdited = app.packageName
                                     settingsStack = listOf(SettingsRoute.AppIcon(app.packageName))
-                                },
+                                }.compact(),
                                 if (app.isInput) null else MenuAction(R.string.menu_info, R.drawable.ic_menu_info) { system.openAppInfo(app.packageName) },
+                                if (app.isInput || !system.installedFromPlay(app.packageName)) null
+                                    else MenuAction(R.string.menu_play_store, R.drawable.ic_menu_play_store) { system.openPlayStore(app.packageName) },
                                 if (app.isInput) null else MenuAction(R.string.menu_uninstall, R.drawable.ic_menu_uninstall) { system.uninstall(app.packageName) },
                             )
                         },
@@ -440,6 +488,72 @@ fun HomeScreen(
                         onDrop = { viewModel.endMove(save = true) },
                     )
                 }
+                // An open folder: its apps in a row right under the folder's grid row.
+                val openIndex = if (openFolder == null) -1 else state.apps.indexOfFirst { it.folderId == openFolder }
+                val splitAt = if (openIndex >= 0) minOf(state.apps.size, (openIndex / columns + 1) * columns) else state.apps.size
+                itemsIndexed(state.apps.take(splitAt), key = { _, app -> app.packageName }) { index, app -> appCell(index, app) }
+                if (openIndex >= 0) fullWidth("folder-open") {
+                    val shownFolder = state.apps[openIndex]
+                    // While moving, the folder's apps in the temporary order.
+                    val folder = folderMove?.let { (_, order) ->
+                        val byPkg = shownFolder.folderApps.orEmpty().associateBy { it.packageName }
+                        shownFolder.copy(folderApps = order.mapNotNull { byPkg[it] })
+                    } ?: shownFolder
+                    FolderRow(
+                        folder = folder,
+                        columns = columns,
+                        gap = if (round) Gap else BannerGap,
+                        rowGap = if (round && names == AppNames.NEVER) Gap else BannerRowGap,
+                    ) { index, app, modifier ->
+                        AppTile(
+                            app = app,
+                            moving = folderMove?.first == app.packageName,
+                            menuOpen = menuFor == app.packageName,
+                            index = index,
+                            round = round,
+                            square = square,
+                            names = names,
+                            columns = columns,
+                            modifier = modifier.focusRequester(tileFocus.getOrPut(app.packageName) { FocusRequester() }),
+                            onLaunch = { onLaunch(app) },
+                            onOpenMenu = { menuFor = app.packageName },
+                            onCloseMenu = { menuFor = null },
+                            menuActions = {
+                                listOfNotNull(
+                                    MenuAction(R.string.menu_move, R.drawable.ic_menu_move) {
+                                        folderMove = app.packageName to folder.folderApps.orEmpty().map { it.packageName }
+                                    }.compact(),
+                                    MenuAction(R.string.menu_remove_from_folder, R.drawable.ic_menu_remove) {
+                                        // The last one: the folder goes away, focus goes to the app back in the grid.
+                                        if (folder.folderApps.orEmpty().size == 1) openFolder = null
+                                        viewModel.removeFromFolder(app.packageName)
+                                    }.compact(),
+                                    MenuAction(R.string.menu_hide, R.drawable.ic_menu_hide) {
+                                        // Hiding the last one empties the folder: it goes away.
+                                        if (folder.folderApps.orEmpty().size == 1) openFolder = null
+                                        viewModel.setVisible(app, false)
+                                    }.compact(),
+                                    if (app.isInput) null else MenuAction(R.string.menu_change_icon, R.drawable.ic_menu_image) {
+                                        iconEdited = app.packageName
+                                        settingsStack = listOf(SettingsRoute.AppIcon(app.packageName))
+                                    }.compact(),
+                                    if (app.isInput) null else MenuAction(R.string.menu_info, R.drawable.ic_menu_info) { system.openAppInfo(app.packageName) },
+                                    if (app.isInput || !system.installedFromPlay(app.packageName)) null
+                                        else MenuAction(R.string.menu_play_store, R.drawable.ic_menu_play_store) { system.openPlayStore(app.packageName) },
+                                    if (app.isInput) null else MenuAction(R.string.menu_uninstall, R.drawable.ic_menu_uninstall) { system.uninstall(app.packageName) },
+                                )
+                            },
+                            onMove = { delta ->
+                                folderMove = folderMove?.let { (pkg, order) -> pkg to moveItem(order, pkg, delta) }
+                            },
+                            onDrop = {
+                                folderMove?.let { (_, order) -> shownFolder.folderId?.let { viewModel.setFolderOrder(it, order) } }
+                                folderMove = null
+                            },
+                        )
+                    }
+                }
+                itemsIndexed(state.apps.drop(splitAt), key = { _, app -> app.packageName }) { i, app -> appCell(i + splitAt, app) }
 
                 if (showAdd) item(key = "add") {
                     // Same frosted, see-through grey as the top-bar pills (was solid blue).
@@ -580,7 +694,7 @@ fun HomeScreen(
             }
         }
 
-        if (state.movingPackage != null || state.movingRow != null || topBarMoving != null) {
+        if (state.movingPackage != null || state.movingRow != null || topBarMoving != null || folderMove != null) {
             Text(
                 text = stringResource(when {
                     topBarMoving != null -> R.string.topbar_move_hint
@@ -597,6 +711,16 @@ fun HomeScreen(
             )
         }
 
+        naming?.let { (id, name) ->
+            FolderNameDialog(
+                initial = name,
+                onSave = { viewModel.renameFolder(id, it) },
+                onDismiss = {
+                    naming = null
+                    runCatching { tileFocus[FOLDER_PREFIX + id]?.requestFocus() }
+                },
+            )
+        }
         if (settingsStack.isNotEmpty()) {
             SettingsPanel(
                 route = settingsStack.last(),
@@ -614,7 +738,30 @@ fun HomeScreen(
             )
         }
     }
+    }
 }
+
+/**
+ * The focused app's name under its tile: at most [FOCUS_LABEL_MAX_TILES] tiles wide, centered on the
+ * tile but shifted back inside the grid on the first and last columns (it went off screen there).
+ */
+private fun Modifier.focusLabelBounds(column: Int, columns: Int) = layout { measurable, constraints ->
+    val tile = constraints.maxWidth
+    val max = (tile * FOCUS_LABEL_MAX_TILES).toInt()
+    val p = measurable.measure(androidx.compose.ui.unit.Constraints(maxWidth = max))
+    layout(tile, p.height) {
+        val centered = (tile - p.width) / 2
+        val x = when {
+            p.width <= tile -> centered
+            column == 0 -> 0
+            column == columns - 1 -> tile - p.width
+            else -> centered
+        }
+        p.placeRelative(x, 0)
+    }
+}
+
+private const val FOCUS_LABEL_MAX_TILES = 1.9f
 
 /**
  * App card in the grid, with the long-press menu and move mode: arrows move the card (consuming
@@ -654,7 +801,10 @@ private fun AppTile(
             shape = if (square) RoundedCornerShape(22) else CircleShape, content = content)
         else TileCard(onClick = { if (!moving) onLaunch() }, onLongClick = { if (!moving) onOpenMenu() }, lifted = moving, modifier = m, content = content)
     }
-    val content: @Composable () -> Unit = { if (round) RoundAppContent(app, square, columns) else AppTileContent(app) }
+    val content: @Composable () -> Unit = {
+        if (app.isFolder) FolderContent(app, round, square, columns)
+        else if (round) RoundAppContent(app, square, columns) else AppTileContent(app)
+    }
     var focused by remember { mutableStateOf(false) }
     Box(modifier) {
         card(
@@ -690,11 +840,13 @@ private fun AppTile(
             maxLines = 1,
             softWrap = false,
             // Always shown: each name keeps to its own column (cut with …) so neighbors never overlap.
-            overflow = if (names == AppNames.ALWAYS) TextOverflow.Ellipsis else TextOverflow.Clip,
+            // On focus: up to two tiles wide (cut with …), and kept inside the grid on the edge columns.
+            overflow = TextOverflow.Ellipsis,
             textAlign = TextAlign.Center,
             modifier = Modifier
                 .align(Alignment.BottomCenter)
-                .then(if (names == AppNames.ALWAYS) Modifier.fillMaxWidth().wrapContentHeight(unbounded = true) else Modifier.wrapContentSize(unbounded = true))
+                .then(if (names == AppNames.ALWAYS) Modifier.fillMaxWidth().wrapContentHeight(unbounded = true)
+                    else Modifier.focusLabelBounds(index % columns, columns))
                 .offset(y = if (round) 22.dp else 24.dp)
                 .zIndex(1f)
                 .graphicsLayer { alpha = if (focused || names == AppNames.ALWAYS) 1f else 0f },
@@ -791,6 +943,8 @@ private class KeepVisibleSpec(private val fallback: BringIntoViewSpec) : BringIn
 
 /** Empty space where a plugin wallpaper's title art shows (Sofadrop's "Centre left" text fits above the apps). */
 private val PluginGap = 270.dp
+/** Round and square tiles are taller than banners: less gap, so the focused name stays on screen. */
+private val PluginGapRound = PluginGap - 36.dp
 
 /** Rows moved up this far (px) over a plugin's art: it darkens. Focusing the first apps nudges the grid less. */
 private const val PLUGIN_DIM_SCROLL_PX = 48

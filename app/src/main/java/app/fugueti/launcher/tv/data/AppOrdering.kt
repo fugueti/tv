@@ -9,7 +9,17 @@ internal fun arrangeApps(
     settings: LauncherSettings,
     order: List<String> = settings.order,
 ): List<InstalledApp> {
-    val visible = apps.filter { settings.isVisible(it) }
+    val shown = apps.filter { settings.isVisible(it) }
+    val shownByPackage = shown.associateBy { it.packageName }
+    // Folders: their (visible) apps leave the grid; a folder with none left is not drawn.
+    val inFolders = HashSet<String>()
+    val folderTiles = settings.folders.mapNotNull { f ->
+        val members = f.apps.distinct().filter { it !in inFolders }.mapNotNull { shownByPackage[it] }
+        if (members.isEmpty()) return@mapNotNull null
+        members.mapTo(inFolders) { it.packageName }
+        InstalledApp(f.key, "", f.name, isLeanback = true, firstInstallTime = Long.MAX_VALUE, folderApps = members)
+    }
+    val visible = shown.filter { it.packageName !in inFolders } + folderTiles
     val byPackage = visible.associateBy { it.packageName }
     val manual = order.distinct().mapNotNull { byPackage[it] }
     val manualSet = manual.mapTo(HashSet()) { it.packageName }

@@ -8,6 +8,14 @@ import android.content.Intent
  * Plain model (no Drawable) so it can be tested on the JVM; images are loaded on demand by
  * [AppImageLoader].
  */
+/** Key prefix of folder tiles in the grid order. */
+const val FOLDER_PREFIX = "folder:"
+
+/** A group of apps shown as one tile in the grid (Add to folder in an app's menu). */
+data class AppFolder(val id: String, val name: String, val apps: List<String>) {
+    val key: String get() = FOLDER_PREFIX + id
+}
+
 data class InstalledApp(
     val packageName: String,
     val activityName: String,
@@ -20,7 +28,13 @@ data class InstalledApp(
     val firstInstallTime: Long = 0L,
     /** A TV input (HDMI…) shown as a tile: [packageName] is "input:<id>", opened by its passthrough URI. */
     val inputId: String? = null,
+    /** A folder tile ([packageName] is "folder:<id>", [label] its name): the apps in it, in order. */
+    val folderApps: List<InstalledApp>? = null,
 ) {
+    val isFolder: Boolean get() = folderApps != null
+    /** The folder id of a folder tile. */
+    val folderId: String? get() = if (isFolder) packageName.removePrefix(FOLDER_PREFIX) else null
+
     val key: String get() = "$packageName/$activityName"
     val isInput: Boolean get() = inputId != null
 

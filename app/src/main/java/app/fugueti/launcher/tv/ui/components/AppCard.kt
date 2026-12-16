@@ -217,10 +217,11 @@ fun FocusCard(
     }
 }
 
-// tv-material's own zoom timing (SurfaceScale): 300 ms in, 500 ms out, its enter easing.
+// Quicker than tv-material's SurfaceScale (300 ms in, 500 ms out): its slow zoom out left a
+// trail on the card just left and moving between apps felt heavy. Same decelerating easing.
 private val ZoomEasing = CubicBezierEasing(0f, 0f, 0.2f, 1f)
-private val ZoomIn = tween<Float>(durationMillis = 300, easing = ZoomEasing)
-private val ZoomOut = tween<Float>(durationMillis = 500, easing = ZoomEasing)
+private val ZoomIn = tween<Float>(durationMillis = 150, easing = ZoomEasing)
+private val ZoomOut = tween<Float>(durationMillis = 200, easing = ZoomEasing)
 
 /** The app's icon as a circle (see AppImageLoader.loadRound); its name until it loads. */
 @Composable

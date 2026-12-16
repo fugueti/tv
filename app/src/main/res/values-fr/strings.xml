@@ -205,6 +205,8 @@
     <string name="topbar_position_value">%1$d sur %2$d</string>
     <string name="settings_backup">Sauvegarde et restauration</string>
     <string name="settings_backup_desc">Enregistrez vos réglages dans un fichier ou récupérez-les</string>
+    <string name="settings_manage">Gérer les paramètres</string>
+    <string name="settings_manage_desc">Sauvegarder, restaurer ou réinitialiser</string>
     <string name="backup_now">Sauvegarder maintenant</string>
     <string name="backup_now_desc">Enregistre un fichier dans %1$s</string>
     <string name="backup_saved">Sauvegarde enregistrée : %1$s</string>
@@ -256,4 +258,13 @@
     <string name="row_order_hint">OK prend une rangée · ▲ ▼ déplacer · OK enregistre · Retour annule</string>
     <string name="input_tiles">Entrées</string>
     <string name="input_tiles_desc">HDMI et autres entrées du téléviseur en tuiles dans la grille</string>
+    <!-- App folders -->
+    <string name="menu_add_to_folder">Ajouter à un dossier</string>
+    <string name="menu_remove_from_folder">Retirer du dossier</string>
+    <string name="menu_rename">Renommer</string>
+    <string name="menu_remove_folder">Supprimer le dossier</string>
+    <string name="folder_new">Nouveau dossier</string>
+    <string name="folder_default_name">Dossier %d</string>
+    <string name="folder_name">Nom du dossier</string>
+    <string name="folder_save">Enregistrer</string>
 </resources>

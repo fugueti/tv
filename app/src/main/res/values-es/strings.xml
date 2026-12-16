@@ -205,6 +205,8 @@
     <string name="topbar_position_value">%1$d de %2$d</string>
     <string name="settings_backup">Copia y restauración</string>
     <string name="settings_backup_desc">Guarda tus ajustes en un archivo o recupéralos</string>
+    <string name="settings_manage">Administrar ajustes</string>
+    <string name="settings_manage_desc">Copia de seguridad, restaurar o valores predeterminados</string>
     <string name="backup_now">Hacer copia ahora</string>
     <string name="backup_now_desc">Guarda un archivo en %1$s</string>
     <string name="backup_saved">Copia guardada: %1$s</string>
@@ -256,4 +258,13 @@
     <string name="row_order_hint">OK toma una fila · ▲ ▼ mover · OK guarda · Atrás cancela</string>
     <string name="input_tiles">Entradas</string>
     <string name="input_tiles_desc">HDMI y otras entradas del televisor como mosaicos en la cuadrícula</string>
+    <!-- App folders -->
+    <string name="menu_add_to_folder">Añadir a carpeta</string>
+    <string name="menu_remove_from_folder">Quitar de la carpeta</string>
+    <string name="menu_rename">Cambiar nombre</string>
+    <string name="menu_remove_folder">Quitar carpeta</string>
+    <string name="folder_new">Nueva carpeta</string>
+    <string name="folder_default_name">Carpeta %d</string>
+    <string name="folder_name">Nombre de la carpeta</string>
+    <string name="folder_save">Guardar</string>
 </resources>

@@ -554,7 +554,7 @@ internal fun PillStyle(layout: TopBarLayout, content: @Composable () -> Unit) {
     )
 }
 
-private val LocalPillColor = staticCompositionLocalOf { Color(0xFFB4BCC4).copy(alpha = 0.10f) }
+internal val LocalPillColor = staticCompositionLocalOf { Color(0xFFB4BCC4).copy(alpha = 0.10f) }
 /** Icons and text at rest: soft white, like Google TV; pure white only on focus. */
 private val IdleContent = Color.White.copy(alpha = 0.82f)
 

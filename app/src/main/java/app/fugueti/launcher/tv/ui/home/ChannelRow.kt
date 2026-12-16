@@ -241,7 +241,8 @@ private fun ProgramCard(
     }
         // Title of the focused card under it (a line kept for every card, so rows never shift).
         if (showTitle) Text(
-            text = if (focused) program.title else "",
+            // Not while its menu is open: the menu shows the title right there.
+            text = if (focused && !menuOpen) program.title else "",
             fontSize = 15.sp,
             color = Color.White,
             maxLines = 1,

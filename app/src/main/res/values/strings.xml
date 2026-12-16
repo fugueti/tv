@@ -223,6 +223,8 @@
     <string name="topbar_position_value">%1$d of %2$d</string>
     <string name="settings_backup">Backup &amp; restore</string>
     <string name="settings_backup_desc">Save your settings to a file, or bring them back</string>
+    <string name="settings_manage">Manage settings</string>
+    <string name="settings_manage_desc">Backup, restore or reset to default</string>
     <string name="backup_now">Back up now</string>
     <string name="backup_now_desc">Saves a file in %1$s</string>
     <string name="backup_saved">Backup saved: %1$s</string>
@@ -274,4 +276,14 @@
     <string name="row_order_hint">OK picks a row up · ▲ ▼ move · OK saves · Back cancels</string>
     <string name="input_tiles">Inputs</string>
     <string name="input_tiles_desc">HDMI and other TV inputs as tiles in the grid</string>
+    <!-- App folders -->
+    <string name="menu_add_to_folder">Add to folder</string>
+    <string name="menu_remove_from_folder">Remove from folder</string>
+    <string name="menu_rename">Rename</string>
+    <string name="menu_remove_folder">Remove folder</string>
+    <string name="folder_new">New folder</string>
+    <string name="folder_default_name">Folder %d</string>
+    <string name="folder_name">Folder name</string>
+    <string name="folder_save">Save</string>
+    <string name="menu_play_store" translatable="false">Play Store</string>
 </resources>

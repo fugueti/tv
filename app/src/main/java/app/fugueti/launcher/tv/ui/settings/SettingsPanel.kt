@@ -143,6 +143,7 @@ sealed interface SettingsRoute {
     data object Donate : SettingsRoute
     data object Reset : SettingsRoute
     data object Backup : SettingsRoute
+    data object Manage : SettingsRoute
     data class BackupRestore(val uri: String, val name: String, val modified: Long, val deletable: Boolean = true) : SettingsRoute
     data object Featured : SettingsRoute
     data object RowLayout : SettingsRoute
@@ -272,6 +273,7 @@ fun SettingsPanel(
                         SettingsRoute.ClockLayouts -> clockLayoutItems(state, viewModel) { layoutPreview = it }
                         SettingsRoute.City -> item { CityEditor(state.settings.weatherCity, viewModel::setWeatherCity, onBack) }
                         SettingsRoute.About -> aboutItems(system, onNavigate)
+                        SettingsRoute.Manage -> manageItems(onNavigate)
                         SettingsRoute.Reset -> resetItems(onBack) {
                             viewModel.resetAll()
                             layoutPreview = ClockLayout.BESIDE
@@ -325,6 +327,7 @@ private fun title(route: SettingsRoute): String = when (route) {
     SettingsRoute.About -> stringResource(R.string.settings_about)
     SettingsRoute.Reset -> stringResource(R.string.reset_default)
     SettingsRoute.Backup -> stringResource(R.string.settings_backup)
+    SettingsRoute.Manage -> stringResource(R.string.settings_manage)
     is SettingsRoute.BackupRestore -> stringResource(R.string.backup_restore)
     SettingsRoute.Featured -> stringResource(R.string.featured_title)
     SettingsRoute.RowLayout -> stringResource(R.string.rows_title)
@@ -347,8 +350,7 @@ private fun LazyListScope.mainItems(onNavigate: (SettingsRoute) -> Unit) {
     item { SettingRow(R.string.settings_apps, stringResource(R.string.settings_apps_desc), chevron = true) { onNavigate(SettingsRoute.Apps) } }
     item { SettingRow(R.string.settings_rows, stringResource(R.string.settings_rows_desc), chevron = true) { onNavigate(SettingsRoute.Rows) } }
     item { SettingRow(R.string.settings_wallpaper, stringResource(R.string.settings_wallpaper_desc), chevron = true) { onNavigate(SettingsRoute.Wallpaper) } }
-    item { SettingRow(R.string.settings_backup, stringResource(R.string.settings_backup_desc), chevron = true) { onNavigate(SettingsRoute.Backup) } }
-    item { SettingRow(R.string.reset_default, stringResource(R.string.reset_all_desc)) { onNavigate(SettingsRoute.Reset) } }
+    item { SettingRow(R.string.settings_manage, stringResource(R.string.settings_manage_desc), chevron = true) { onNavigate(SettingsRoute.Manage) } }
     item {
         // "Version 0.0.4", or "Update available" when the updater found one (same as the badge).
         val context = LocalContext.current
@@ -1164,6 +1166,11 @@ private fun LazyListScope.backupRestoreItems(route: SettingsRoute.BackupRestore,
     item { SettingRow(R.string.backup_restore, onClick = onRestore) }
     // A GitHub build backup belongs to that app: only it can delete the file.
     if (route.deletable) item { SettingRow(R.string.backup_delete, route.name, onClick = onDelete) }
+}
+
+private fun LazyListScope.manageItems(onNavigate: (SettingsRoute) -> Unit) {
+    item { SettingRow(R.string.settings_backup, stringResource(R.string.settings_backup_desc), chevron = true) { onNavigate(SettingsRoute.Backup) } }
+    item { SettingRow(R.string.reset_default, stringResource(R.string.reset_all_desc)) { onNavigate(SettingsRoute.Reset) } }
 }
 
 private fun LazyListScope.resetItems(onCancel: () -> Unit, onReset: () -> Unit) {

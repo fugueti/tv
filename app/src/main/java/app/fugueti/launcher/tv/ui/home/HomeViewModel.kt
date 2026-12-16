@@ -6,6 +6,7 @@ import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import app.fugueti.launcher.tv.FuguetiApp
+import app.fugueti.launcher.tv.data.AppFolder
 import app.fugueti.launcher.tv.data.AppRepository
 import app.fugueti.launcher.tv.data.ChannelRepository
 import app.fugueti.launcher.tv.data.InstalledApp
@@ -131,6 +132,48 @@ class HomeViewModel(
         } else {
             move.value = null
         }
+    }
+
+    // --- Folders ---------------------------------------------------------------------------
+
+    private val folders get() = uiState.value.settings.folders
+    private val gridOrder get() = uiState.value.apps.map { it.packageName }
+
+    /** Puts [pkg] in a new folder named [name], at the app's place in the grid; returns its id. */
+    fun createFolder(pkg: String, name: String): String {
+        val folder = AppFolder(System.currentTimeMillis().toString(36), name, listOf(pkg))
+        val order = gridOrder.map { if (it == pkg) folder.key else it }
+        launch { prefs.setFolders(folders.map { it.copy(apps = it.apps - pkg) } + folder, order) }
+        return folder.id
+    }
+
+    /** Moves [pkg] (from the grid or another folder) to the end of folder [id]. */
+    fun addToFolder(pkg: String, id: String) = launch {
+        prefs.setFolders(folders.map { if (it.id == id) it.copy(apps = it.apps - pkg + pkg) else it.copy(apps = it.apps - pkg) }, gridOrder - pkg)
+    }
+
+    /** Takes [pkg] out of its folder: it goes back to the grid right after the folder. */
+    fun removeFromFolder(pkg: String) = launch {
+        val folder = folders.firstOrNull { pkg in it.apps } ?: return@launch
+        val order = gridOrder.flatMap { if (it == folder.key) listOf(it, pkg) else listOf(it) }
+        prefs.setFolders(folders.map { if (it.id == folder.id) it.copy(apps = it.apps - pkg) else it }, order)
+    }
+
+    /** New order of folder [id]'s apps (from move mode); apps not shown keep their place at the end. */
+    fun setFolderOrder(id: String, order: List<String>) = launch {
+        prefs.setFolders(folders.map { if (it.id == id) it.copy(apps = order + (it.apps - order.toSet())) else it })
+    }
+
+    fun renameFolder(id: String, name: String) = launch {
+        prefs.setFolders(folders.map { if (it.id == id) it.copy(name = name.trim().ifEmpty { it.name }) else it })
+    }
+
+    /** Removes the folder; its apps go back to the grid where the folder was. */
+    fun deleteFolder(id: String) = launch {
+        val folder = folders.firstOrNull { it.id == id } ?: return@launch
+        val shown = uiState.value.apps.firstOrNull { it.packageName == folder.key }?.folderApps.orEmpty().map { it.packageName }
+        val order = gridOrder.flatMap { if (it == folder.key) shown else listOf(it) }
+        prefs.setFolders(folders.filter { it.id != id }, order)
     }
 
     // --- Channel rows ---------------------------------------------------------------------

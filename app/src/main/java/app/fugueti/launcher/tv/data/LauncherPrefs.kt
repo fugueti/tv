@@ -61,6 +61,7 @@ class LauncherPrefs(context: Context) {
             suggestionsFirst = p[SUGGESTIONS_FIRST] ?: defaults.suggestionsFirst,
             cardTitles = p[CARD_TITLES] ?: defaults.cardTitles,
             inputTiles = p[INPUT_TILES] ?: defaults.inputTiles,
+            folders = decodeFolders(p[FOLDERS]),
             rowsShown = p[ROWS_SHOWN] ?: defaults.rowsShown,
             customWallpaperVersion = p[CUSTOM_VERSION] ?: 0L,
             rowOrder = decodeList(p[ROW_ORDER]),
@@ -94,6 +95,12 @@ class LauncherPrefs(context: Context) {
     }
 
     suspend fun setOrder(order: List<String>) = edit { it[ORDER] = encodeList(order) }
+
+    /** Saves the folders and, when given, the grid order (folder tiles keep their place) in one edit. */
+    suspend fun setFolders(folders: List<AppFolder>, order: List<String>? = null) = edit {
+        it[FOLDERS] = encodeFolders(folders.filter { f -> f.apps.isNotEmpty() })
+        if (order != null) it[ORDER] = encodeList(order)
+    }
 
     suspend fun setRowOrder(order: List<String>) = edit { it[ROW_ORDER] = encodeList(order) }
 
@@ -289,6 +296,7 @@ class LauncherPrefs(context: Context) {
         val HIDDEN = stringSetPreferencesKey("hidden_apps")
         val SHOWN = stringSetPreferencesKey("shown_apps")
         val ORDER = stringPreferencesKey("app_order")
+        val FOLDERS = stringPreferencesKey("app_folders")
         val WALLPAPER_BASE = stringPreferencesKey("wallpaper_base")
         val WALLPAPER_COLOR = intPreferencesKey("wallpaper_color")
         val WALLPAPER_PLUGIN = stringPreferencesKey("wallpaper_plugin")
@@ -357,3 +365,16 @@ internal fun activeDismissed(entries: Set<String>, today: Long): Set<String> =
     entries.mapNotNull(::parseDismissed).filter { today - it.second < DISMISS_DAYS }.map { it.first }.toSet()
 
 private val PACKAGE_NAME = Regex("[A-Za-z0-9_.]+")
+
+internal fun decodeFolders(raw: String?): List<AppFolder> = runCatching {
+    val a = JSONArray(raw ?: return emptyList())
+    (0 until a.length()).map { i ->
+        val o = a.getJSONObject(i)
+        val apps = o.getJSONArray("apps")
+        AppFolder(o.getString("id"), o.getString("name"), (0 until apps.length()).map { apps.getString(it) })
+    }
+}.getOrDefault(emptyList())
+
+internal fun encodeFolders(folders: List<AppFolder>): String = JSONArray().apply {
+    folders.forEach { f -> put(JSONObject().put("id", f.id).put("name", f.name).put("apps", JSONArray(f.apps))) }
+}.toString()

@@ -203,6 +203,8 @@
     <string name="topbar_position_value">%1$d von %2$d</string>
     <string name="settings_backup">Sichern &amp; wiederherstellen</string>
     <string name="settings_backup_desc">Einstellungen in einer Datei sichern oder zurückholen</string>
+    <string name="settings_manage">Einstellungen verwalten</string>
+    <string name="settings_manage_desc">Sichern, wiederherstellen oder zurücksetzen</string>
     <string name="backup_now">Jetzt sichern</string>
     <string name="backup_now_desc">Speichert eine Datei in %1$s</string>
     <string name="backup_saved">Sicherung gespeichert: %1$s</string>
@@ -254,4 +256,13 @@
     <string name="row_order_hint">OK nimmt eine Reihe · ▲ ▼ verschieben · OK speichert · Zurück bricht ab</string>
     <string name="input_tiles">Eingänge</string>
     <string name="input_tiles_desc">HDMI und andere TV-Eingänge als Kacheln im Raster</string>
+    <!-- App folders -->
+    <string name="menu_add_to_folder">Zu Ordner hinzufügen</string>
+    <string name="menu_remove_from_folder">Aus Ordner entfernen</string>
+    <string name="menu_rename">Umbenennen</string>
+    <string name="menu_remove_folder">Ordner auflösen</string>
+    <string name="folder_new">Neuer Ordner</string>
+    <string name="folder_default_name">Ordner %d</string>
+    <string name="folder_name">Ordnername</string>
+    <string name="folder_save">Speichern</string>
 </resources>

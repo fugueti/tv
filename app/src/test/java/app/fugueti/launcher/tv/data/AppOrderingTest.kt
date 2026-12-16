@@ -48,4 +48,19 @@ class AppOrderingTest {
         assertEquals(listOf("x", "y"), decodeList(encodeList(listOf("x", "y"))))
         assertEquals(emptyList<String>(), decodeList(null))
     }
+
+    @Test
+    fun folderTakesItsAppsOutOfTheGridAndKeepsItsPlace() {
+        val f = AppFolder("x", "Streaming", listOf("c", "a"))
+        val result = arrangeApps(listOf(a, b, c), LauncherSettings(order = listOf("folder:x", "b"), folders = listOf(f)))
+        assertEquals(listOf("folder:x", "b"), result.map { it.packageName })
+        assertEquals(listOf("c", "a"), result[0].folderApps!!.map { it.packageName })
+    }
+
+    @Test
+    fun folderWithNoVisibleAppIsNotDrawn() {
+        val f = AppFolder("x", "Empty", listOf("c"))
+        val result = arrangeApps(listOf(a, b, c), LauncherSettings(hidden = setOf("c"), folders = listOf(f)))
+        assertEquals(listOf("b", "a"), result.map { it.packageName })
+    }
 }
