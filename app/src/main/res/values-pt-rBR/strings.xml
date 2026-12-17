@@ -237,6 +237,10 @@
     <string name="add_tile_hidden">Oculto</string>
     <string name="left_edge">Atalho na borda esquerda</string>
     <string name="left_edge_nothing">Desligado · aperte ◀ no primeiro item de uma fileira</string>
+    <string name="right_edge">Atalho da borda direita</string>
+    <string name="right_edge_nothing">Desligado · aperte ▶ no último app</string>
+    <string name="right_edge_loop">Voltar ao primeiro app</string>
+    <string name="right_edge_suggestion">Primeira sugestão</string>
     <string name="home_wifi">Wi-Fi</string>
     <string name="home_bluetooth">Bluetooth</string>
     <string name="home_sound">Som</string>
@@ -264,6 +268,10 @@
     <string name="row_order_hint">OK pega uma fileira · ▲ ▼ move · OK salva · Voltar cancela</string>
     <string name="input_tiles">Entradas</string>
     <string name="input_tiles_desc">HDMI e outras entradas da TV como tiles no grid</string>
+    <string name="folder_add_apps">Adicionar apps</string>
+    <string name="menu_add_top_bar">Adicionar à barra superior</string>
+    <string name="menu_remove_top_bar">Remover da barra superior</string>
+    <string name="top_bar_limit">A barra superior comporta até 3 apps</string>
     <!-- App folders -->
     <string name="menu_add_to_folder">Adicionar à pasta</string>
     <string name="menu_remove_from_folder">Tirar da pasta</string>

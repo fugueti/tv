@@ -129,6 +129,8 @@ sealed interface SettingsRoute {
     /** Long press → Change image, for one app. */
     data class AppIcon(val packageName: String) : SettingsRoute
     data object Apps : SettingsRoute
+    /** Which apps are in folder [id] (Add apps, from the folder). */
+    data class FolderApps(val id: String) : SettingsRoute
     data object Wallpaper : SettingsRoute
     data object Colors : SettingsRoute
     data object Hex : SettingsRoute
@@ -254,6 +256,7 @@ fun SettingsPanel(
                         is SettingsRoute.AppIcon -> Unit
                         SettingsRoute.Main -> mainItems(onNavigate)
                         SettingsRoute.Apps -> appsItems(state, viewModel)
+                        is SettingsRoute.FolderApps -> folderAppsItems(route.id, state, viewModel)
                         SettingsRoute.Wallpaper -> wallpaperItems(state, viewModel, system, onNavigate, onPickWallpaper)
                         SettingsRoute.Colors -> colorItems(state, viewModel, colorFocus, { colorFocus = it }, onNavigate)
                         SettingsRoute.Hex -> item { HexEditor(state.settings.wallpaperColor, viewModel::setWallpaperColor, onBack) }
@@ -314,6 +317,7 @@ private fun title(route: SettingsRoute): String = when (route) {
     is SettingsRoute.AppIcon -> stringResource(R.string.menu_change_icon)
     SettingsRoute.Main -> stringResource(R.string.launcher_settings_title)
     SettingsRoute.Apps -> stringResource(R.string.settings_apps)
+    is SettingsRoute.FolderApps -> stringResource(R.string.folder_add_apps)
     SettingsRoute.Wallpaper -> stringResource(R.string.settings_wallpaper)
     SettingsRoute.Colors -> stringResource(R.string.wallpaper_solid)
     SettingsRoute.Hex -> stringResource(R.string.wallpaper_hex)
@@ -532,6 +536,17 @@ private fun LazyListScope.appsItems(state: HomeUiState, viewModel: HomeViewModel
             LeftEdge.SETTINGS -> R.string.home_settings
         })) { viewModel.setLeftEdge(LeftEdge.entries[(action.ordinal + 1) % LeftEdge.entries.size]) }
     }
+    item {
+        val action = state.settings.rightEdge
+        SettingRow(R.string.right_edge, stringResource(when (action) {
+            app.fugueti.launcher.tv.data.RightEdge.NOTHING -> R.string.right_edge_nothing
+            app.fugueti.launcher.tv.data.RightEdge.LOOP -> R.string.right_edge_loop
+            app.fugueti.launcher.tv.data.RightEdge.FIRST_SUGGESTION -> R.string.right_edge_suggestion
+        })) {
+            val all = app.fugueti.launcher.tv.data.RightEdge.entries
+            viewModel.setRightEdge(all[(action.ordinal + 1) % all.size])
+        }
+    }
     val sorted = state.allApps.sortedBy { it.label.lowercase() }
     items(sorted, key = { it.packageName }) { app ->
         val visible = state.settings.isVisible(app)
@@ -551,6 +566,34 @@ private fun LazyListScope.appsItems(state: HomeUiState, viewModel: HomeViewModel
                 }
             },
             trailingContent = { Switch(checked = visible, onCheckedChange = null) },
+        )
+    }
+}
+
+/**
+ * Add apps to a folder: its apps (checked) and the grid's, by name; OK moves one in or out. One
+ * order for both, so a toggled app stays under the focus.
+ */
+private fun LazyListScope.folderAppsItems(id: String, state: HomeUiState, viewModel: HomeViewModel) {
+    val inside = state.apps.firstOrNull { it.folderId == id }?.folderApps.orEmpty()
+    val all = (inside + state.apps.filter { !it.isFolder }).sortedBy { it.label.lowercase() }
+    items(all, key = { it.packageName }) { app ->
+        val checked = app in inside
+        val image = rememberAppImage(app)
+        ListItem(
+            selected = false,
+            // The last app stays: an empty folder would leave the grid (Remove folder does that).
+            enabled = !(checked && inside.size == 1),
+            onClick = { if (checked) viewModel.removeFromFolder(app.packageName) else viewModel.addToFolder(app.packageName, id) },
+            headlineContent = { Text(app.label, maxLines = 1) },
+            leadingContent = {
+                Box(Modifier.width(64.dp).aspectRatio(16f / 9f).clip(RoundedCornerShape(4.dp))) {
+                    image?.let {
+                        Image(it.bitmap, contentDescription = null, contentScale = if (it.isBanner) ContentScale.Crop else ContentScale.Fit, modifier = Modifier.fillMaxSize())
+                    }
+                }
+            },
+            trailingContent = { Switch(checked = checked, onCheckedChange = null) },
         )
     }
 }
@@ -698,7 +741,8 @@ private fun LazyListScope.featuredItems(state: HomeUiState, viewModel: HomeViewM
         SettingRow(
             R.string.featured_restore,
             pluralStringResource(R.plurals.featured_restore_desc, hidden, hidden),
-            enabled = on && hidden > 0,
+            // Also brings back cards hidden from Continue watching, so it works with the spotlight off.
+            enabled = hidden > 0,
         ) {
             viewModel.restoreFeatured()
             android.widget.Toast.makeText(context, R.string.featured_restored, android.widget.Toast.LENGTH_SHORT).show()

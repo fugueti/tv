@@ -1,5 +1,7 @@
 package app.fugueti.launcher.tv.ui.components
 
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.boundsInWindow
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
@@ -24,6 +26,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
@@ -46,7 +49,12 @@ import java.util.Locale
 
 /** The clock in the [style] chosen in Fugueti → Clock & Weather → Clock layout. */
 @Composable
-fun Clock(style: ClockStyle, modifier: Modifier = Modifier) {
+fun Clock(
+    style: ClockStyle,
+    modifier: Modifier = Modifier,
+    /** The date under the clock hangs below the bar: it fades out (like the weather) when the grid scrolls under it. */
+    belowAlpha: Float = 1f,
+) {
     val context = LocalContext.current
     // Minutes only: a seconds option redrew the top bar every second (removed for slow TVs).
     val (now, zone) = rememberWallClock(60_000L)
@@ -82,7 +90,11 @@ fun Clock(style: ClockStyle, modifier: Modifier = Modifier) {
         Text(hours + sep + minutes, style = textStyle)
     }
     val timeWithAmPm: @Composable () -> Unit = {
-        Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        val bottom = LocalClockBottom.current
+        Row(
+            Modifier.onGloballyPositioned { bottom?.floatValue = it.boundsInWindow().bottom },
+            verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
             time()
             if (amPm != null) Text(amPm, style = small)
         }
@@ -98,11 +110,14 @@ fun Clock(style: ClockStyle, modifier: Modifier = Modifier) {
         }
         ClockDate.BELOW -> Column(modifier, horizontalAlignment = Alignment.End) {
             timeWithAmPm()
-            Text(dateText!!, style = small)
+            Text(dateText!!, style = small, modifier = Modifier.alpha(belowAlpha))
         }
         ClockDate.NONE -> Column(modifier, horizontalAlignment = Alignment.End) { timeWithAmPm() }
     }
 }
+
+/** Where the home screen wants the bottom of the clock's digits (window px), to stop scrolled tiles above it. */
+val LocalClockBottom = androidx.compose.runtime.staticCompositionLocalOf<androidx.compose.runtime.MutableFloatState?> { null }
 
 /**
  * Current time (ms) and time zone id, updated on every [step] boundary.

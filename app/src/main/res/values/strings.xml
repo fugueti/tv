@@ -249,6 +249,10 @@
     <string name="add_tile_hidden">Hidden</string>
     <string name="left_edge">Left edge shortcut</string>
     <string name="left_edge_nothing">Off · press ◀ on the first item of a row</string>
+    <string name="right_edge">Right edge shortcut</string>
+    <string name="right_edge_nothing">Off · press ▶ on the last app</string>
+    <string name="right_edge_loop">Loop to the first app</string>
+    <string name="right_edge_suggestion">First suggestion</string>
     <string name="home_wifi">Wi-Fi</string>
     <string name="home_bluetooth">Bluetooth</string>
     <string name="home_sound">Sound</string>
@@ -276,6 +280,10 @@
     <string name="row_order_hint">OK picks a row up · ▲ ▼ move · OK saves · Back cancels</string>
     <string name="input_tiles">Inputs</string>
     <string name="input_tiles_desc">HDMI and other TV inputs as tiles in the grid</string>
+    <string name="folder_add_apps">Add apps</string>
+    <string name="menu_add_top_bar">Add to top bar</string>
+    <string name="menu_remove_top_bar">Remove from top bar</string>
+    <string name="top_bar_limit">The top bar holds up to 3 apps</string>
     <!-- App folders -->
     <string name="menu_add_to_folder">Add to folder</string>
     <string name="menu_remove_from_folder">Remove from folder</string>

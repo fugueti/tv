@@ -231,6 +231,10 @@
     <string name="add_tile_hidden">Masquée</string>
     <string name="left_edge">Raccourci au bord gauche</string>
     <string name="left_edge_nothing">Désactivé · appuyez sur ◀ sur le premier élément d\'une rangée</string>
+    <string name="right_edge">Raccourci du bord droit</string>
+    <string name="right_edge_nothing">Désactivé · appuyez sur ▶ sur la dernière app</string>
+    <string name="right_edge_loop">Revenir à la première app</string>
+    <string name="right_edge_suggestion">Première suggestion</string>
     <string name="home_wifi">Wi-Fi</string>
     <string name="home_bluetooth">Bluetooth</string>
     <string name="home_sound">Son</string>
@@ -258,6 +262,10 @@
     <string name="row_order_hint">OK prend une rangée · ▲ ▼ déplacer · OK enregistre · Retour annule</string>
     <string name="input_tiles">Entrées</string>
     <string name="input_tiles_desc">HDMI et autres entrées du téléviseur en tuiles dans la grille</string>
+    <string name="folder_add_apps">Ajouter des apps</string>
+    <string name="menu_add_top_bar">Ajouter à la barre du haut</string>
+    <string name="menu_remove_top_bar">Retirer de la barre du haut</string>
+    <string name="top_bar_limit">La barre du haut accepte jusqu\'à 3 apps</string>
     <!-- App folders -->
     <string name="menu_add_to_folder">Ajouter à un dossier</string>
     <string name="menu_remove_from_folder">Retirer du dossier</string>

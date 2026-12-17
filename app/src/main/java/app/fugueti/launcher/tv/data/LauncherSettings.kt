@@ -49,6 +49,9 @@ enum class AddTile { SHOWN, ON_RIGHT, HIDDEN }
 /** What Left does on the first item of a row (where focus can go no further). */
 enum class LeftEdge { NOTHING, SCREENSAVER, SLEEP, INPUTS, SETTINGS }
 
+/** Right at the end of the apps (the last app, or the "+" tile when it shows). */
+enum class RightEdge { NOTHING, LOOP, FIRST_SUGGESTION }
+
 /** Wind speed unit (the value sent to Open-Meteo as `wind_speed_unit`). */
 enum class WindUnit(val apiValue: String) { KMH("kmh"), MS("ms"), MPH("mph") }
 
@@ -136,6 +139,7 @@ data class LauncherSettings(
     val featuredDismissed: Set<String> = emptySet(),
     val addTile: AddTile = AddTile.SHOWN,
     val leftEdge: LeftEdge = LeftEdge.NOTHING,
+    val rightEdge: RightEdge = RightEdge.NOTHING,
     /** Title of the focused suggestion card under its row. */
     val cardTitles: Boolean = true,
     /** TV inputs (HDMI…) as tiles in the app grid. */

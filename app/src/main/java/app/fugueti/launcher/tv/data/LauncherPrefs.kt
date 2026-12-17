@@ -55,6 +55,7 @@ class LauncherPrefs(context: Context) {
             appIcons = p[APP_ICONS].orEmpty().mapNotNull { e -> e.split('|', limit = 2).takeIf { it.size == 2 }?.let { it[0] to it[1] } }.toMap(),
             addTile = enumOr(p[ADD_TILE], defaults.addTile),
             leftEdge = enumOr(p[LEFT_EDGE], defaults.leftEdge),
+            rightEdge = enumOr(p[RIGHT_EDGE], defaults.rightEdge),
             featuredEnabled = p[FEATURED_ENABLED] ?: defaults.featuredEnabled,
             featuredCount = p[FEATURED_COUNT] ?: defaults.featuredCount,
             featuredDismissed = activeDismissed(p[FEATURED_DISMISSED].orEmpty(), java.time.LocalDate.now().toEpochDay()),
@@ -116,7 +117,7 @@ class LauncherPrefs(context: Context) {
 
     suspend fun setTopBar(layout: TopBarLayout) = edit {
         it[TOPBAR_PILLS] = encodeList(layout.pills.map { p -> p.name })
-        it[TOPBAR_SHORTCUTS] = encodeList(layout.shortcuts.map { i -> i.name })
+        it[TOPBAR_SHORTCUTS] = encodeList(layout.entries)
         it[TOPBAR_HIDDEN] = layout.hidden.map { i -> i.name }.toSet()
         it[TOPBAR_SIZE] = layout.size
         it[TOPBAR_OPACITY] = layout.opacity
@@ -284,6 +285,7 @@ class LauncherPrefs(context: Context) {
     suspend fun setIconPack(pkg: String?) = edit { if (pkg == null) it.remove(ICON_PACK) else it[ICON_PACK] = pkg }
     suspend fun setAddTile(mode: AddTile) = edit { it[ADD_TILE] = mode.name }
     suspend fun setLeftEdge(action: LeftEdge) = edit { it[LEFT_EDGE] = action.name }
+    suspend fun setRightEdge(action: RightEdge) = edit { it[RIGHT_EDGE] = action.name }
     suspend fun setProfileAccount(name: String?) = edit {
         if (name.isNullOrBlank()) it.remove(PROFILE_ACCOUNT) else it[PROFILE_ACCOUNT] = name
     }
@@ -319,6 +321,7 @@ class LauncherPrefs(context: Context) {
         val APP_ICONS = stringSetPreferencesKey("app_icons")
         val ADD_TILE = stringPreferencesKey("add_tile")
         val LEFT_EDGE = stringPreferencesKey("left_edge")
+        val RIGHT_EDGE = stringPreferencesKey("right_edge")
         val FEATURED_ENABLED = booleanPreferencesKey("featured_enabled")
         val FEATURED_COUNT = intPreferencesKey("featured_count")
         val FEATURED_DISMISSED = stringSetPreferencesKey("featured_dismissed")

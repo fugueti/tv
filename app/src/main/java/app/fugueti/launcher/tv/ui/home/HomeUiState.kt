@@ -52,9 +52,24 @@ internal fun buildHomeState(
         weather = weather.takeIf { settings.weatherEnabled },
         movingPackage = move?.packageName,
         // Rows off: hidden from home, still listed (disabled) in Settings → Rows.
-        rows = if (settings.rowsEnabled && settings.rowsShown) arrangeRows(channels.rows, settings, rowMove?.order ?: settings.rowOrder) else emptyList(),
+        rows = if (settings.rowsEnabled && settings.rowsShown) arrangeRows(withoutDismissed(channels.rows, settings.featuredDismissed), settings, rowMove?.order ?: settings.rowOrder) else emptyList(),
         allRows = channels.rows,
         channelsPermission = channels.permission,
         movingRow = rowMove?.key,
     )
 }
+
+/**
+ * One Continue watching card, for its Hide: the entry id plus what it opens (apps that reuse an
+ * entry for the next episode change the link), so the next episode shows up again.
+ */
+internal fun cardKey(p: app.fugueti.launcher.tv.data.TvProgram): String = "card:${p.id}:${(p.intentUri ?: p.title).hashCode()}"
+
+/** Continue watching without hidden cards, nor series dismissed from the spotlight (same 30-day list). */
+internal fun withoutDismissed(rows: List<TvRow>, dismissed: Set<String>): List<TvRow> =
+    if (dismissed.isEmpty()) rows
+    else rows.mapNotNull { r ->
+        if (r.key != app.fugueti.launcher.tv.data.ChannelRepository.WATCH_NEXT_KEY) r
+        else r.copy(programs = r.programs.filterNot { cardKey(it) in dismissed || app.fugueti.launcher.tv.data.FeaturedRepository.seriesKey(it) in dismissed })
+            .takeIf { it.programs.isNotEmpty() }
+    }

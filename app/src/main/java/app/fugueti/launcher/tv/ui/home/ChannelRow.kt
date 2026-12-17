@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
@@ -20,7 +21,10 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
+import kotlinx.coroutines.launch
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
@@ -84,10 +88,30 @@ fun ChannelRow(
     /** ◀ on the first card opens Move / Hide beside the row (like Sony's home). */
     onStartMove: () -> Unit = {},
     onHideRow: () -> Unit = {},
+    /** Adds Hide to each card's menu (Continue watching): the card goes away and focus moves to its neighbor. */
+    onHideProgram: ((TvProgram) -> Unit)? = null,
+    /** The first card's requester, when the home screen needs to focus it (Right edge shortcut). */
+    firstCardFocus: FocusRequester? = null,
 ) {
+    val ownFirst = remember { FocusRequester() }
+    val firstCard = firstCardFocus ?: ownFirst
+    val listState = androidx.compose.foundation.lazy.rememberLazyListState()
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    val focusManager = androidx.compose.ui.platform.LocalFocusManager.current
+    // Each card's requester, so focus can land on the neighbor of a hidden card.
+    val cardFocus = remember { mutableMapOf<Long, FocusRequester>() }
+    var refocusAt by remember { mutableStateOf<Int?>(null) }
+    LaunchedEffect(row.programs) {
+        val at = refocusAt ?: return@LaunchedEffect
+        refocusAt = null
+        if (row.programs.isEmpty()) return@LaunchedEffect
+        cardFocus.keys.retainAll(row.programs.map { it.id }.toSet())
+        withFrameNanos { }
+        val target = at.coerceAtMost(row.programs.lastIndex)
+        runCatching { (if (target == 0) firstCard else cardFocus[row.programs[target].id])?.requestFocus() }
+    }
     var edgeOpen by remember { mutableStateOf(false) }
     val moveButton = remember { FocusRequester() }
-    val firstCard = remember { FocusRequester() }
     LaunchedEffect(edgeOpen) { if (edgeOpen) runCatching { moveButton.requestFocus() } }
     LaunchedEffect(moving) { if (moving) runCatching { firstCard.requestFocus() } }
     val bringIntoView = remember { BringIntoViewRequester() }
@@ -115,7 +139,20 @@ fun ChannelRow(
             onClose = { edgeOpen = false; runCatching { firstCard.requestFocus() } },
         )
         LazyRow(
-            modifier = Modifier.bleedHorizontally(RowBleed),
+            state = listState,
+            // Up or Down into the row always lands on its first card (scrolled back to the start).
+            modifier = Modifier.bleedHorizontally(RowBleed).focusProperties {
+                onEnter = {
+                    if (requestedFocusDirection == FocusDirection.Up || requestedFocusDirection == FocusDirection.Down) {
+                        // Redirect: requesting another item here replaces the target of the move.
+                        if (listState.firstVisibleItemIndex == 0) runCatching { firstCard.requestFocus() }
+                        else {
+                            cancelFocusChange()
+                            scope.launch { listState.scrollToItem(0); withFrameNanos { }; runCatching { firstCard.requestFocus() } }
+                        }
+                    }
+                }
+            },
             horizontalArrangement = Arrangement.spacedBy(14.dp),
             contentPadding = PaddingValues(vertical = 12.dp, horizontal = RowBleed),
         ) {
@@ -127,11 +164,26 @@ fun ChannelRow(
                     onOpen = { onOpen(program) },
                     onOpenMenu = { onOpenMenu(program) },
                     onCloseMenu = onCloseMenu,
-                    menuActions = { menuActions(program) },
+                    menuActions = {
+                        val base = menuActions(program)
+                        if (onHideProgram == null) base
+                        else listOf(MenuAction(app.fugueti.launcher.tv.R.string.menu_hide, app.fugueti.launcher.tv.R.drawable.ic_menu_hide) {
+                            if (row.programs.size > 1) {
+                                refocusAt = i
+                                onHideProgram(program)
+                            } else scope.launch {
+                                // The whole row goes away: step out of it first, as Remove row does.
+                                withFrameNanos { }
+                                withFrameNanos { }
+                                if (!focusManager.moveFocus(FocusDirection.Up)) focusManager.moveFocus(FocusDirection.Down)
+                                onHideProgram(program)
+                            }
+                        }) + base
+                    },
                     onMoveRow = onMoveRow,
                     onDropRow = onDropRow,
                     showTitle = showTitle,
-                    focusRequester = if (i == 0) firstCard else null,
+                    focusRequester = if (i == 0) firstCard else cardFocus.getOrPut(program.id) { FocusRequester() },
                     onLeftEdge = if (i == 0) ({ edgeOpen = true }) else null,
                 )
             }

@@ -231,6 +231,10 @@
     <string name="add_tile_hidden">Nascosto</string>
     <string name="left_edge">Scorciatoia sul bordo sinistro</string>
     <string name="left_edge_nothing">Disattivata · premi ◀ sul primo elemento di una riga</string>
+    <string name="right_edge">Scorciatoia bordo destro</string>
+    <string name="right_edge_nothing">Disattivata · premi ▶ sull\'ultima app</string>
+    <string name="right_edge_loop">Torna alla prima app</string>
+    <string name="right_edge_suggestion">Primo suggerimento</string>
     <string name="home_wifi">Wi-Fi</string>
     <string name="home_bluetooth">Bluetooth</string>
     <string name="home_sound">Audio</string>
@@ -258,6 +262,10 @@
     <string name="row_order_hint">OK prende una riga · ▲ ▼ sposta · OK salva · Indietro annulla</string>
     <string name="input_tiles">Ingressi</string>
     <string name="input_tiles_desc">HDMI e altri ingressi della TV come riquadri nella griglia</string>
+    <string name="folder_add_apps">Aggiungi app</string>
+    <string name="menu_add_top_bar">Aggiungi alla barra in alto</string>
+    <string name="menu_remove_top_bar">Rimuovi dalla barra in alto</string>
+    <string name="top_bar_limit">La barra in alto contiene fino a 3 app</string>
     <!-- App folders -->
     <string name="menu_add_to_folder">Aggiungi a cartella</string>
     <string name="menu_remove_from_folder">Togli dalla cartella</string>

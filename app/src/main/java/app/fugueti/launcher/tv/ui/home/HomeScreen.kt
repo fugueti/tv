@@ -47,6 +47,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import app.fugueti.launcher.tv.data.ChannelRepository
 import app.fugueti.launcher.tv.data.FOLDER_PREFIX
 import app.fugueti.launcher.tv.data.moveItem
 import androidx.compose.ui.layout.layout
@@ -73,6 +74,9 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.foundation.layout.offset
 import androidx.compose.ui.zIndex
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -84,6 +88,9 @@ import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import app.fugueti.launcher.tv.R
 import app.fugueti.launcher.tv.data.InstalledApp
+import app.fugueti.launcher.tv.data.TopBarLayout
+import app.fugueti.launcher.tv.data.AppSize
+import app.fugueti.launcher.tv.data.RightEdge
 import app.fugueti.launcher.tv.data.TvProgram
 import app.fugueti.launcher.tv.system.SystemActions
 import app.fugueti.launcher.tv.ui.components.AppTileContent
@@ -136,6 +143,10 @@ fun HomeScreen(
     var openFolder by remember { mutableStateOf<String?>(null) }
     var folderPickFor by remember { mutableStateOf<String?>(null) }
     var naming by remember { mutableStateOf<Pair<String, String>?>(null) }
+    // A new folder goes to the end of the grid: after naming it, focus stays where its first app was.
+    var namingReturn by remember { mutableStateOf<Int?>(null) }
+    // An app left the grid (added to a folder): focus stays at its place, on the app that takes it.
+    var refocusAt by remember { mutableStateOf<Int?>(null) }
     // Move inside an open folder: the app being moved and the folder's temporary order.
     var folderMove by remember { mutableStateOf<Pair<String, List<String>>?>(null) }
     var programMenu by remember { mutableStateOf<Pair<String, Long>?>(null) }
@@ -152,7 +163,12 @@ fun HomeScreen(
         // Apps inside folders keep theirs (the open folder's tiles use them).
         val shown = state.apps.flatMapTo(HashSet()) { listOf(it.packageName) + it.folderApps.orEmpty().map { a -> a.packageName } }
         tileFocus.keys.retainAll(shown)
+        val at = refocusAt ?: return@LaunchedEffect
+        refocusAt = null
+        withFrameNanos { }
+        state.apps.getOrNull(at.coerceAtMost(state.apps.lastIndex))?.let { runCatching { tileFocus[it.packageName]?.requestFocus() } }
     }
+    var topBarAppMoving by remember { mutableStateOf(false) }
     var topBarMoving by remember { mutableStateOf<app.fugueti.launcher.tv.data.TopBarItem?>(null) }
     // The bar as it was when a move began: Home cancels the move like it does for apps and rows.
     var topBarMoveStart by remember { mutableStateOf<app.fugueti.launcher.tv.data.TopBarLayout?>(null) }
@@ -169,6 +185,32 @@ fun HomeScreen(
     val homeFocusRequests = remember { mutableIntStateOf(0) }
     fun focusHome() {
         homeFocusRequests.intValue++
+    }
+    // Add apps (folder menu or the open folder's "+"): a list of the grid's apps to check; on close,
+    // focus returns to the folder (through iconEdited, like Change icon).
+    fun editFolder(id: String) {
+        iconEdited = FOLDER_PREFIX + id
+        settingsStack = listOf(SettingsRoute.FolderApps(id))
+    }
+    // First card of the first suggestion row (Right edge shortcut > First suggestion).
+    val firstSuggestion = remember { FocusRequester() }
+    // Right at the end of the apps (Fugueti > Apps > Right edge shortcut). A fresh press only, so a
+    // held Right stops at the end instead of looping around.
+    fun rightEdgeAction() {
+        when (state.settings.rightEdge) {
+            RightEdge.NOTHING -> Unit
+            RightEdge.LOOP -> if (!runCatching { firstTile.requestFocus() }.getOrDefault(false)) scope.launch {
+                gridState.scrollToItem(0)
+                withFrameNanos { }
+                runCatching { firstTile.requestFocus() }
+            }
+            // Off screen (suggestions first, long grid): scroll back to the top rows and retry.
+            RightEdge.FIRST_SUGGESTION -> if (!runCatching { firstSuggestion.requestFocus() }.getOrDefault(false) && suggestionsFirst) scope.launch {
+                gridState.scrollToItem(0)
+                withFrameNanos { }
+                runCatching { firstSuggestion.requestFocus() }
+            }
+        }
     }
     val focusRow by rememberUpdatedState(suggestionsFirst)
     val settingsClosed = settingsStack.isEmpty()
@@ -297,7 +339,10 @@ fun HomeScreen(
             settingsOpen = settingsStack.isNotEmpty(),
         )
 
+        val clockBottom = remember { mutableFloatStateOf(0f) }
+        val gridTop = remember { mutableFloatStateOf(0f) }
         Column(Modifier.fillMaxSize()) {
+            CompositionLocalProvider(app.fugueti.launcher.tv.ui.components.LocalClockBottom provides clockBottom) {
             TopBar(
                 weather = state.weather,
                 clockLayout = state.settings.clockLayout,
@@ -328,27 +373,42 @@ fun HomeScreen(
                 closeMenus = homeCount,
                 onOverflow = { clockOverflow = it },
                 scrolled = gridScrolled,
-                modifier = Modifier.padding(start = SafeHorizontal, end = SafeHorizontal, top = 12.dp),
+                apps = state.settings.topBar.apps.mapNotNull { pkg -> state.allApps.firstOrNull { it.packageName == pkg } },
+                onLaunchApp = onLaunch,
+                onAppMoving = { topBarAppMoving = it },
+                // Above the grid: a large clock hangs below the bar and the scrolled grid clipped it.
+                modifier = Modifier.zIndex(1f).padding(start = SafeHorizontal, end = SafeHorizontal, top = 12.dp),
             )
+            }
 
             // "round" = an icon style (Round or Square); Square only changes the outline.
             val round = state.settings.appStyle != AppStyle.BANNER
             val square = state.settings.appStyle == AppStyle.SQUARE
             val names = state.settings.appNames
             val columns = if (round) state.settings.appSize.iconColumns else state.settings.appSize.bannerColumns
+            // Large banners: a wider gap and a smaller zoom, so the focused banner no longer covers its neighbors.
+            val largeBanners = !round && state.settings.appSize == AppSize.LARGE
+            val bannerGap = if (largeBanners) 24.dp else BannerGap
             // Android TV's default scrolls every focus change to a pivot ~30 % down the screen, so
             // moving along the first app row slid the spotlight under the top bar. Here a fully
             // visible item does not scroll; the rest (and the rows' posters) keep the TV behavior.
             val tvSpec = LocalBringIntoViewSpec.current
-            CompositionLocalProvider(LocalBringIntoViewSpec provides remember(tvSpec) { KeepVisibleSpec(tvSpec) }) {
+            CompositionLocalProvider(
+                LocalBringIntoViewSpec provides remember(tvSpec) { KeepVisibleSpec(tvSpec) },
+                app.fugueti.launcher.tv.ui.components.LocalTileZoom provides if (largeBanners) 1.12f else 1.2f,
+            ) {
             LazyVerticalGrid(
                 columns = GridCells.Fixed(columns),
                 state = gridState,
                 contentPadding = PaddingValues(start = SafeHorizontal, end = SafeHorizontal, top = 4.dp, bottom = 48.dp),
-                horizontalArrangement = Arrangement.spacedBy(if (round) Gap else BannerGap),
+                horizontalArrangement = Arrangement.spacedBy(if (round) Gap else bannerGap),
                 // Banners: room under each row for the focused app's name.
                 verticalArrangement = Arrangement.spacedBy(if (round && names == AppNames.NEVER) Gap else BannerRowGap),
-                modifier = Modifier.fillMaxSize(),
+                // Scrolled, tiles stop at the clock's bottom edge instead of passing under a tall clock.
+                modifier = Modifier.fillMaxSize().onGloballyPositioned { gridTop.floatValue = it.boundsInWindow().top }.drawWithContent {
+                    val cut = if (gridScrolled) clockBottom.floatValue - gridTop.floatValue else 0f
+                    if (cut > 0f) clipRect(top = cut) { this@drawWithContent.drawContent() } else drawContent()
+                },
             ) {
                 if (pluginBackdrop) fullWidth("plugin-gap") { Spacer(Modifier.height(if (round) PluginGapRound else PluginGap)) }
                 if (hasFeatured) fullWidth("featured") {
@@ -433,9 +493,27 @@ fun HomeScreen(
                                 true
                             } else Modifier,
                         ).then(
+                            // Continuous: Right on a row's last app goes on to the next row's first, Left on a
+                            // row's first back to the previous row's last. Right on the last app goes to "+"
+                            // when it shows, else nowhere (focus search jumped to the row above).
+                            Modifier.onPreviewKeyEvent { e ->
+                                if (e.type != KeyEventType.KeyDown || state.movingPackage != null || menuFor != null) return@onPreviewKeyEvent false
+                                if (e.key == endKey && index == state.apps.lastIndex) {
+                                    if (showAdd || addRevealed) runCatching { addFocus.requestFocus() } else if (e.nativeKeyEvent.repeatCount == 0) rightEdgeAction()
+                                    return@onPreviewKeyEvent true
+                                }
+                                val to = when {
+                                    e.key == endKey && index % columns == columns - 1 -> index + 1
+                                    e.key == startKey && index % columns == 0 && index > 0 -> index - 1
+                                    else -> return@onPreviewKeyEvent false
+                                }
+                                val next = state.apps.getOrNull(to) ?: return@onPreviewKeyEvent false
+                                runCatching { tileFocus[next.packageName]?.requestFocus() == true }.getOrDefault(false)
+                            },
+                        ).then(
                             // Back on the first row (apps first): bring the spotlight (or the plugin's art,
-                            // undimmed) back into view.
-                            if (index < columns && (hasFeatured || pluginBackdrop) && !suggestionsFirst) Modifier.onFocusChanged { f ->
+                            // undimmed), or the "Apps" title and the clock's room, back into view.
+                            if (index < columns && !suggestionsFirst) Modifier.onFocusChanged { f ->
                                 if (f.isFocused && (gridState.firstVisibleItemIndex > 0 || gridState.firstVisibleItemScrollOffset > 0)) {
                                     scope.launch { gridState.animateScrollToItem(0) }
                                 }
@@ -450,20 +528,23 @@ fun HomeScreen(
                         // Built when the menu opens, not on every recomposition of the grid.
                         menuActions = menuActions@{
                             val folderId = app.folderId
+                            // Move first, like the apps' menu.
                             if (folderId != null) return@menuActions listOf(
-                                MenuAction(R.string.menu_rename, R.drawable.ic_menu_edit) { naming = folderId to app.label },
-                                MenuAction(R.string.menu_move, R.drawable.ic_menu_move) { openFolder = null; viewModel.startMove(app.packageName) },
+                                MenuAction(R.string.menu_move, R.drawable.ic_menu_move) { openFolder = null; viewModel.startMove(app.packageName) }.compact(),
+                                MenuAction(R.string.menu_rename, R.drawable.ic_menu_edit) { naming = folderId to app.label }.compact(),
+                                MenuAction(R.string.folder_add_apps, R.drawable.ic_add) { editFolder(folderId) }.compact(),
                                 MenuAction(R.string.menu_remove_folder, R.drawable.ic_menu_remove) { openFolder = null; viewModel.deleteFolder(folderId) },
                             )
                             // Add to folder → the same menu again, listing the folders.
                             if (folderPickFor == app.packageName) return@menuActions state.settings.folders.map { f ->
                                 MenuAction(0, R.drawable.ic_folder, f.name) {
+                                    // The app leaves the grid: focus stays at its place, not on the top bar.
+                                    refocusAt = index
                                     viewModel.addToFolder(app.packageName, f.id)
-                                    // The app leaves the grid: focus goes to the folder, not to the top bar.
-                                    scope.launch { repeat(3) { withFrameNanos { } }; runCatching { tileFocus[f.key]?.requestFocus() } }
                                 }
                             } + MenuAction(R.string.folder_new, R.drawable.ic_add) {
                                 val name = context.getString(R.string.folder_default_name, state.settings.folders.size + 1)
+                                namingReturn = index
                                 naming = viewModel.createFolder(app.packageName, name) to name
                             }
                             // Always offered: without an icon pack, any picture can still be chosen.
@@ -472,7 +553,20 @@ fun HomeScreen(
                                 MenuAction(R.string.menu_add_to_folder, R.drawable.ic_folder) {
                                     scope.launch { withFrameNanos { }; folderPickFor = app.packageName; menuFor = app.packageName }
                                 }.compact(),
-                                MenuAction(R.string.menu_hide, R.drawable.ic_menu_hide) { viewModel.setVisible(app, false) }.compact(),
+                                MenuAction(R.string.menu_hide, R.drawable.ic_menu_hide) { if (openFolder == null) refocusAt = index; viewModel.setVisible(app, false) }.compact(),
+                                // Up to three apps in the top bar; with all taken, a message says so.
+                                if (app.isInput) null
+                                else if (app.packageName in state.settings.topBar.apps) MenuAction(R.string.menu_remove_top_bar, R.drawable.ic_menu_pin_top) {
+                                    viewModel.setTopBar(state.settings.topBar.withApp(app.packageName, false))
+                                }.compact()
+                                else MenuAction(R.string.menu_add_top_bar, R.drawable.ic_menu_pin_top) {
+                                    // Uninstalled pinned apps no longer show: they free their place.
+                                    val bar = state.settings.topBar.apps.filter { p -> state.allApps.none { it.packageName == p } }
+                                        .fold(state.settings.topBar) { b, p -> b.withApp(p, false) }
+                                    if (bar.apps.size >= TopBarLayout.MAX_APPS)
+                                        android.widget.Toast.makeText(context, R.string.top_bar_limit, android.widget.Toast.LENGTH_LONG).show()
+                                    else viewModel.setTopBar(bar.withApp(app.packageName, true))
+                                }.compact(),
                                 // An input tile is not an app: no icon, info or uninstall.
                                 if (app.isInput) null else MenuAction(R.string.menu_change_icon, R.drawable.ic_menu_image) {
                                     iconEdited = app.packageName
@@ -502,8 +596,21 @@ fun HomeScreen(
                     FolderRow(
                         folder = folder,
                         columns = columns,
-                        gap = if (round) Gap else BannerGap,
+                        gap = if (round) Gap else bannerGap,
                         rowGap = if (round && names == AppNames.NEVER) Gap else BannerRowGap,
+                        // "+" at the end of the open folder: pick more apps for it.
+                        addTile = if (folderMove != null) null else { modifier ->
+                            val open = { shownFolder.folderId?.let { editFolder(it) }; Unit }
+                            val addColor = Color(0xFFB4BCC4).copy(alpha = 0.10f)
+                            val plus: @Composable BoxScope.() -> Unit = {
+                                Icon(painterResource(R.drawable.ic_add), contentDescription = stringResource(R.string.folder_add_apps), tint = Color.White,
+                                    modifier = Modifier.align(Alignment.Center).size(36.dp))
+                            }
+                            Box(modifier) {
+                                if (round) RoundTileCard(onClick = open, onLongClick = open, containerColor = addColor, shape = if (square) RoundedCornerShape(22) else CircleShape, content = plus)
+                                else TileCard(onClick = open, onLongClick = open, containerColor = addColor, content = plus)
+                            }
+                        },
                     ) { index, app, modifier ->
                         AppTile(
                             app = app,
@@ -593,7 +700,15 @@ fun HomeScreen(
                     }
                     // On demand, it goes away again once focus leaves it (the first callback, before it is focused, is skipped).
                     var addHadFocus by remember { mutableStateOf(false) }
-                    Box(Modifier.focusRequester(addFocus).onGloballyPositioned { addCoords[0] = it }.onFocusChanged {
+                    Box(Modifier.focusRequester(addFocus).onGloballyPositioned { addCoords[0] = it }.onPreviewKeyEvent { e ->
+                        // The grid's end: Right goes nowhere, Left back to the last app (also from a new row).
+                        if (e.type != KeyEventType.KeyDown || addMenu) return@onPreviewKeyEvent false
+                        when (e.key) {
+                            endKey -> { if (e.nativeKeyEvent.repeatCount == 0) rightEdgeAction(); true }
+                            startKey -> state.apps.lastOrNull()?.let { runCatching { tileFocus[it.packageName]?.requestFocus() == true }.getOrDefault(false) } ?: false
+                            else -> false
+                        }
+                    }.onFocusChanged {
                         if (it.hasFocus) addHadFocus = true
                         // The menu takes focus while open: that is not leaving the tile.
                         else if (addHadFocus && addTile == AddTile.ON_RIGHT && !addMenu) addRevealed = false
@@ -641,7 +756,25 @@ fun HomeScreen(
                         // Suggestions first: the first row takes the initial focus instead of the first app.
                         Box(
                             // Below the apps, the focused banner's name needs room above the first row's title.
-                            Modifier.padding(top = if (!suggestionsFirst && index == 0 && !round) LabelRoom else 0.dp).then(
+                            Modifier.padding(top = if (!suggestionsFirst && index == 0 && !round) LabelRoom else 0.dp)
+                            // From the rows into the apps: Up lands on the first app of the grid's last line,
+                            // Down (suggestions first) on the first app.
+                            .onPreviewKeyEvent { e ->
+                                if (e.type != KeyEventType.KeyDown || state.movingRow != null || programMenu != null || openFolder != null) return@onPreviewKeyEvent false
+                                if (state.apps.isEmpty()) return@onPreviewKeyEvent false
+                                when {
+                                    !suggestionsFirst && index == 0 && e.key == Key.DirectionUp -> {
+                                        val addShown = state.settings.addTile == AddTile.SHOWN || (state.settings.addTile == AddTile.ON_RIGHT && addRevealed)
+                                        val total = state.apps.size + if (addShown) 1 else 0
+                                        val start = (total - 1) / columns * columns
+                                        val target = if (start >= state.apps.size) addFocus else tileFocus[state.apps[start].packageName]
+                                        runCatching { target?.requestFocus() == true }.getOrDefault(false)
+                                    }
+                                    suggestionsFirst && index == state.rows.lastIndex && e.key == Key.DirectionDown ->
+                                        runCatching { firstTile.requestFocus() }.getOrDefault(false)
+                                    else -> false
+                                }
+                            }.then(
                             if (suggestionsFirst && index == 0) Modifier.focusRequester(firstRow).focusGroup().onFocusChanged { f ->
                                 // Suggestions first: back on the first row, the spotlight comes back into view.
                                 if (f.hasFocus && hasFeatured && gridState.firstVisibleItemIndex > 0) scope.launch { gridState.animateScrollToItem(0) }
@@ -657,8 +790,8 @@ fun HomeScreen(
                             onOpenMenu = { programMenu = row.key to it.id },
                             onCloseMenu = { programMenu = null },
                             menuActions = { program ->
+                                // No Open: OK on the card already opens it.
                                 listOf(
-                                    MenuAction(R.string.menu_open, R.drawable.ic_menu_open) { onOpenProgram(program) },
                                     MenuAction(R.string.menu_move_row, R.drawable.ic_menu_move_row) { viewModel.startRowMove(row.key) },
                                     MenuAction(R.string.menu_remove_row, R.drawable.ic_menu_remove) {
                                         // Move focus to the neighboring row before this one disappears;
@@ -676,6 +809,8 @@ fun HomeScreen(
                             onDropRow = { viewModel.endRowMove(save = true) },
                             showTitle = state.settings.cardTitles,
                             onStartMove = { viewModel.startRowMove(row.key) },
+                            onHideProgram = if (row.key == ChannelRepository.WATCH_NEXT_KEY) viewModel::hideProgram else null,
+                            firstCardFocus = if (index == 0) firstSuggestion else null,
                             onHideRow = {
                                 scope.launch {
                                     withFrameNanos { }
@@ -694,10 +829,10 @@ fun HomeScreen(
             }
         }
 
-        if (state.movingPackage != null || state.movingRow != null || topBarMoving != null || folderMove != null) {
+        if (state.movingPackage != null || state.movingRow != null || topBarMoving != null || topBarAppMoving || folderMove != null) {
             Text(
                 text = stringResource(when {
-                    topBarMoving != null -> R.string.topbar_move_hint
+                    topBarMoving != null || topBarAppMoving -> R.string.topbar_move_hint
                     state.movingRow != null -> R.string.row_move_hint
                     else -> R.string.move_hint
                 }),
@@ -717,7 +852,10 @@ fun HomeScreen(
                 onSave = { viewModel.renameFolder(id, it) },
                 onDismiss = {
                     naming = null
-                    runCatching { tileFocus[FOLDER_PREFIX + id]?.requestFocus() }
+                    // A new folder: back to where its app was; a renamed one: back to the folder.
+                    val back = namingReturn?.let { state.apps.getOrNull(it.coerceAtMost(state.apps.lastIndex))?.packageName }
+                    namingReturn = null
+                    runCatching { tileFocus[back ?: (FOLDER_PREFIX + id)]?.requestFocus() }
                 },
             )
         }

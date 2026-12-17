@@ -74,6 +74,9 @@ fun rememberAppImage(app: InstalledApp): AppImage? {
     return image
 }
 
+/** Focus zoom of the banner tiles: smaller for large banners, so the focused one stays clear of its neighbors. */
+val LocalTileZoom = androidx.compose.runtime.compositionLocalOf { 1.2f }
+
 /** 16:9 card with the shared look of every grid tile (zoom and border on focus). */
 @Composable
 fun TileCard(
@@ -90,7 +93,7 @@ fun TileCard(
         modifier = modifier.aspectRatio(16f / 9f),
         shape = TileShape,
         // Google TV style: small banners that grow a lot on focus.
-        focusedScale = if (lifted) 1.28f else 1.2f,
+        focusedScale = LocalTileZoom.current + if (lifted) 0.08f else 0f,
         borderWidth = if (lifted) 3.dp else 2.dp,
         borderColor = if (lifted) MaterialTheme.colorScheme.primary else Color.White,
         containerColor = containerColor,

@@ -100,6 +100,8 @@ fun FolderRow(
     columns: Int,
     gap: Dp,
     rowGap: Dp,
+    /** A last tile after the apps ("+" to add more), or null. */
+    addTile: (@Composable (Modifier) -> Unit)? = null,
     tile: @Composable (index: Int, app: InstalledApp, modifier: Modifier) -> Unit,
 ) {
     val first = remember { FocusRequester() }
@@ -126,11 +128,14 @@ fun FolderRow(
         ) {
             Text(folder.label, fontSize = 15.sp, color = Color.White.copy(alpha = 0.85f), modifier = Modifier.padding(bottom = 14.dp))
             Column(verticalArrangement = Arrangement.spacedBy(rowGap)) {
-            folder.folderApps.orEmpty().chunked(columns).forEachIndexed { r, line ->
+            // null: the "+" tile's cell.
+            val cells: List<InstalledApp?> = folder.folderApps.orEmpty() + if (addTile != null) listOf(null) else emptyList()
+            cells.chunked(columns).forEachIndexed { r, line ->
                 Row(horizontalArrangement = Arrangement.spacedBy(gap)) {
                     line.forEachIndexed { c, app ->
                         val i = r * columns + c
-                        tile(i, app, Modifier.width(tileWidth).then(if (i == 0) Modifier.focusRequester(first) else Modifier))
+                        val m = Modifier.width(tileWidth).then(if (i == 0) Modifier.focusRequester(first) else Modifier)
+                        if (app != null) tile(i, app, m) else addTile?.invoke(m)
                     }
                 }
             }

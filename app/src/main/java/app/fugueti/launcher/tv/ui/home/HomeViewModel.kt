@@ -139,11 +139,15 @@ class HomeViewModel(
     private val folders get() = uiState.value.settings.folders
     private val gridOrder get() = uiState.value.apps.map { it.packageName }
 
-    /** Puts [pkg] in a new folder named [name], at the app's place in the grid; returns its id. */
+    /** Puts [pkg] in a new folder named [name], after the last app of the grid; returns its id. */
     fun createFolder(pkg: String, name: String): String {
         val folder = AppFolder(System.currentTimeMillis().toString(36), name, listOf(pkg))
-        val order = gridOrder.map { if (it == pkg) folder.key else it }
-        launch { prefs.setFolders(folders.map { it.copy(apps = it.apps - pkg) } + folder, order) }
+        // Right after the last app or folder (input tiles at the end stay after it).
+        val grid = uiState.value.apps.filter { it.packageName != pkg }
+        val at = grid.indexOfLast { !it.isInput } + 1
+        val order = grid.map { it.packageName }
+        val withFolder = order.take(at) + folder.key + order.drop(at)
+        launch { prefs.setFolders(folders.map { it.copy(apps = it.apps - pkg) } + folder, withFolder) }
         return folder.id
     }
 
@@ -234,10 +238,13 @@ class HomeViewModel(
     fun setRowsShown(shown: Boolean) = launch { prefs.setRowsShown(shown) }
     /** Hides this series from the spotlight for 30 days (the X on the spotlight). */
     fun dismissFeatured(item: app.fugueti.launcher.tv.data.Featured) = launch { prefs.dismissFeatured(listOf(FeaturedRepository.seriesKey(item.program))) }
+    /** Hides this one card (this episode) from Continue watching for 30 days; the series stays. */
+    fun hideProgram(p: app.fugueti.launcher.tv.data.TvProgram) = launch { prefs.dismissFeatured(listOf(cardKey(p))) }
     fun restoreFeatured() = launch { prefs.restoreFeatured() }
     fun setProfileAccount(name: String?) = launch { prefs.setProfileAccount(name) }
     fun setAddTile(mode: app.fugueti.launcher.tv.data.AddTile) = launch { prefs.setAddTile(mode) }
     fun setLeftEdge(action: app.fugueti.launcher.tv.data.LeftEdge) = launch { prefs.setLeftEdge(action) }
+    fun setRightEdge(action: app.fugueti.launcher.tv.data.RightEdge) = launch { prefs.setRightEdge(action) }
     fun setAppIcon(pkg: String, choice: String?) = launch { prefs.setAppIcon(pkg, choice) }
     fun setIconPack(pkg: String?) = launch { prefs.setIconPack(pkg) }
     fun setAppSize(size: app.fugueti.launcher.tv.data.AppSize) = launch { prefs.setAppSize(size) }

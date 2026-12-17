@@ -229,6 +229,10 @@
     <string name="add_tile_hidden">Ausgeblendet</string>
     <string name="left_edge">Kurzbefehl am linken Rand</string>
     <string name="left_edge_nothing">Aus · ◀ auf dem ersten Element einer Reihe drücken</string>
+    <string name="right_edge">Kurzbefehl am rechten Rand</string>
+    <string name="right_edge_nothing">Aus · ▶ auf der letzten App drücken</string>
+    <string name="right_edge_loop">Zurück zur ersten App</string>
+    <string name="right_edge_suggestion">Erster Vorschlag</string>
     <string name="home_wifi">WLAN</string>
     <string name="home_bluetooth">Bluetooth</string>
     <string name="home_sound">Ton</string>
@@ -256,6 +260,10 @@
     <string name="row_order_hint">OK nimmt eine Reihe · ▲ ▼ verschieben · OK speichert · Zurück bricht ab</string>
     <string name="input_tiles">Eingänge</string>
     <string name="input_tiles_desc">HDMI und andere TV-Eingänge als Kacheln im Raster</string>
+    <string name="folder_add_apps">Apps hinzufügen</string>
+    <string name="menu_add_top_bar">Zur oberen Leiste hinzufügen</string>
+    <string name="menu_remove_top_bar">Aus der oberen Leiste entfernen</string>
+    <string name="top_bar_limit">Die obere Leiste fasst bis zu 3 Apps</string>
     <!-- App folders -->
     <string name="menu_add_to_folder">Zu Ordner hinzufügen</string>
     <string name="menu_remove_from_folder">Aus Ordner entfernen</string>

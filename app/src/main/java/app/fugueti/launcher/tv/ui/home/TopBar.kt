@@ -90,6 +90,9 @@ import androidx.compose.animation.core.animateFloatAsState
 import app.fugueti.launcher.tv.R
 import app.fugueti.launcher.tv.data.Weather
 import app.fugueti.launcher.tv.data.TopBarItem
+import androidx.compose.ui.draw.clip
+import app.fugueti.launcher.tv.ui.components.RoundAppContent
+import app.fugueti.launcher.tv.data.InstalledApp
 import app.fugueti.launcher.tv.data.TopBarLayout
 import app.fugueti.launcher.tv.data.TopBarPill
 import app.fugueti.launcher.tv.ui.components.fontWeight
@@ -132,6 +135,11 @@ fun TopBar(
     closeMenus: Int = 0,
     /** The grid has scrolled: the weather hanging below the bar fades out so tiles never pass over it. */
     scrolled: Boolean = false,
+    /** Apps pinned to the bar ([TopBarLayout.apps], resolved), drawn at the end of the shortcuts pill. */
+    apps: List<InstalledApp> = emptyList(),
+    onLaunchApp: (InstalledApp) -> Unit = {},
+    /** A pinned app is being moved (◀ ▶): the home screen shows the hint. */
+    onAppMoving: (Boolean) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     // Only the icon row sets the bar's height: the clock and weather hang below it into the
@@ -167,6 +175,8 @@ fun TopBar(
           val focusers = remember { mutableMapOf<TopBarItem, FocusRequester>() }
           fun focuser(item: TopBarItem) = focusers.getOrPut(item) { FocusRequester() }
           val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+          // Pinned apps that are installed (an uninstalled one is skipped, its place kept).
+          val appShown: (String) -> Boolean = { pkg -> apps.any { it.packageName == pkg } }
           val onScreen: (TopBarItem) -> Boolean = { layout.isShown(it) && (it != TopBarItem.OPEN_TITLE || onOpenWallpaper != null) }
           // OK held 500 ms opens the menu, also where the key does not repeat (emulator, some
           // remotes), like the app tiles. Returns whether the event is consumed, null = not ours.
@@ -201,7 +211,7 @@ fun TopBar(
                   when (e.key) {
                       Key.DirectionLeft, Key.DirectionRight -> {
                           val step = if ((e.key == Key.DirectionRight) != rtl) 1 else -1
-                          if (down) (pending[0] ?: layout).moveBy(item, step, onScreen).let { pending[0] = it; onLayoutChange(it) }
+                          if (down) (pending[0] ?: layout).moveBy(item, step, onScreen, appShown).let { pending[0] = it; onLayoutChange(it) }
                           true
                       }
                       Key.DirectionUp, Key.DirectionDown -> true
@@ -214,11 +224,75 @@ fun TopBar(
                   }
               }
           val openMenu: (TopBarItem) -> Unit = { if (moving == null) menuFor = it }
+          // Pinned apps: their own menu (Move, Remove from top bar).
+          var appMenuFor by remember { mutableStateOf<InstalledApp?>(null) }
+          val appBounds = remember { mutableMapOf<String, Rect>() }
+          val appFocus = remember { mutableMapOf<String, FocusRequester>() }
+          // Move mode for a pinned app: ◀ ▶ anywhere among the shortcuts, OK saves, Back restores.
+          var appMoving by remember { mutableStateOf<String?>(null) }
+          var appMoveStart by remember { mutableStateOf<TopBarLayout?>(null) }
+          val appPending = remember { arrayOfNulls<TopBarLayout>(1) }
+          fun endAppMove(restore: Boolean) {
+              if (restore) appMoveStart?.let(onLayoutChange)
+              appMoving = null; appMoveStart = null; appPending[0] = null
+              onAppMoving(false)
+          }
+          LaunchedEffect(closeMenus) {
+              appMenuFor = null
+              if (appMoving != null) endAppMove(restore = true)
+          }
+          LaunchedEffect(appMoving, layout.entries) { appMoving?.let { runCatching { appFocus[it]?.requestFocus() } } }
+          fun appMoveKeys(pkg: String) = Modifier.onPreviewKeyEvent { e ->
+              if (appMoving != pkg) return@onPreviewKeyEvent false
+              val down = e.type == KeyEventType.KeyDown
+              when (e.key) {
+                  Key.DirectionLeft, Key.DirectionRight -> {
+                      if (down) {
+                          val step = if ((e.key == Key.DirectionRight) != rtl) 1 else -1
+                          // Anywhere in the shortcuts pill, past shortcuts and other apps alike.
+                          val next = (appPending[0] ?: layout).moveApp(pkg, step, appShown)
+                          appPending[0] = next
+                          onLayoutChange(next)
+                      }
+                      true
+                  }
+                  Key.DirectionUp, Key.DirectionDown -> true
+                  Key.DirectionCenter, Key.Enter, Key.NumPadEnter, Key.ButtonA -> { if (!down) endAppMove(restore = false); true }
+                  Key.Back -> { if (!down) endAppMove(restore = true); true }
+                  else -> false
+              }
+          }
+          appMenuFor?.let { app ->
+              AppMenu(
+                  actions = buildList {
+                      add(MenuAction(R.string.menu_move, R.drawable.ic_menu_move) {
+                          appMoveStart = layout
+                          appMoving = app.packageName
+                          onAppMoving(true)
+                      })
+                      add(MenuAction(R.string.menu_remove_top_bar, R.drawable.ic_menu_remove) {
+                          onLayoutChange(layout.withApp(app.packageName, false))
+                          runCatching { focuser(TopBarItem.FUGUETI).requestFocus() }
+                      })
+                  },
+                  title = app.label,
+                  anchor = appBounds[app.packageName] ?: Rect.Zero,
+                  anchorShape = RoundedCornerShape(PillHeight / 2),
+                  onDismiss = {
+                      appMenuFor = null
+                      runCatching { appFocus[app.packageName]?.requestFocus() }
+                  },
+              ) {
+                  Box(Modifier.fillMaxSize().background(FuguetiLight), contentAlignment = Alignment.Center) {
+                      Box(Modifier.size(IconSize).clip(CircleShape)) { RoundAppContent(app) }
+                  }
+              }
+          }
           LaunchedEffect(closeMenus) { menuFor = null }
           // The moved entry keeps focus while its composable changes place.
           LaunchedEffect(moving, layout) { moving?.let { runCatching { focuser(it).requestFocus() } } }
           menuFor?.let { item ->
-              val siblings = if (item in TopBarPill.SHORTCUTS.items) layout.shortcuts.count(onScreen)
+              val siblings = if (item in TopBarPill.SHORTCUTS.items) layout.shortcuts.count(onScreen) + apps.size
                   else layout.pills.count { it == TopBarPill.SHORTCUTS || onScreen(it.items.single()) }
               val actions = buildList {
                   if (item == TopBarItem.PROFILE) add(MenuAction(R.string.profile_choose, R.drawable.ic_person, onChooseAccount))
@@ -262,8 +336,19 @@ fun TopBar(
                         TopBarPill.OPEN_TITLE -> OpenTitleButton(openWallpaperFrom, onOpenWallpaper ?: {}, { openMenu(TopBarItem.OPEN_TITLE) }, editable(TopBarItem.OPEN_TITLE))
                         TopBarPill.SHORTCUTS -> {
                             val shortcuts = layout.shownShortcuts
-                            ShortcutPill(shortcuts.map { if (it == TopBarItem.FUGUETI && updateBadge) R.string.update_short else shortcutLabel(it) }) {
-                                shortcuts.forEach { item -> key(item) {
+                            ShortcutPill(shortcuts.map { if (it == TopBarItem.FUGUETI && updateBadge) R.string.update_short else shortcutLabel(it) },
+                                extra = apps.map { it.label }, zoomRoom = true) {
+                                // Shortcuts and pinned apps in the user's order.
+                                layout.entries.forEach { entry -> key(entry) {
+                                    val pinned = if (entry.startsWith(TopBarLayout.APP)) apps.firstOrNull { it.packageName == entry.removePrefix(TopBarLayout.APP) } else null
+                                    if (pinned != null) {
+                                        AppShortcut(pinned, onClick = { if (appMoving == null) onLaunchApp(pinned) },
+                                            onLongClick = { if (moving == null && appMoving == null) appMenuFor = pinned },
+                                            modifier = appMoveKeys(pinned.packageName).focusRequester(appFocus.getOrPut(pinned.packageName) { FocusRequester() })
+                                                .onGloballyPositioned { appBounds[pinned.packageName] = it.boundsInWindow() })
+                                    }
+                                    val item = shortcuts.firstOrNull { it.name == entry }
+                                    if (item != null) {
                                     val m = editable(item)
                                     val long = { openMenu(item) }
                                     when (item) {
@@ -279,7 +364,9 @@ fun TopBar(
                                         TopBarItem.SETTINGS -> HomeIcon(R.drawable.ic_settings, R.string.home_settings, onClick = onSettings, onLongClick = long, modifier = m)
                                         else -> Unit
                                     }
+                                    }
                                 } }
+
                             }
                         }
                     }
@@ -369,23 +456,36 @@ private fun SearchPill(onClick: () -> Unit, onLongClick: () -> Unit, modifier: M
  * its name next to the icon.
  */
 @Composable
-internal fun ShortcutPill(@StringRes labels: List<Int>, itemPadding: Dp = ItemPadding, content: @Composable () -> Unit) {
+internal fun ShortcutPill(
+    @StringRes labels: List<Int>,
+    itemPadding: Dp = ItemPadding,
+    /** Names of more entries built at run time (pinned apps). */
+    extra: List<String> = emptyList(),
+    /** Keep room on both sides for the focus zoom (the long top-bar pill, beside other pills). */
+    zoomRoom: Boolean = false,
+    content: @Composable () -> Unit,
+) {
     var hasFocus by remember { mutableStateOf(false) }
     val scale by animateFloatAsState(if (hasFocus) FocusScale else 1f, label = "shortcutPill")
     // Fixed width: room for every icon plus the longest name in this language, so moving between
     // shortcuts only slides the icons inside; the pill itself never changes size.
     val measurer = rememberTextMeasurer()
     val density = LocalDensity.current
-    val names = labels.map { stringResource(it) }
+    val names = labels.map { stringResource(it) } + extra
     // Same style the label is drawn with (theme letter spacing included), plus a little slack.
     val style = LocalTextStyle.current.merge(TextStyle(fontFamily = FuguetiFont, fontSize = LabelSize))
     val longest = remember(names, style) {
         with(density) { names.maxOf { measurer.measure(it, style).size.width }.toDp() } + 4.dp
     }
     val idle = itemPadding * 2 + IconSize
-    val width = idle * labels.size + ItemLabelGap + longest
+    val width = idle * names.size + ItemLabelGap + longest
+    // The zoom grows each side by width × (FocusScale − 1) / 2: a long pill (pinned apps, every
+    // shortcut on) outgrew the 16 dp between pills and covered the profile and Search. Room for
+    // what goes past ~8 dp is kept on both sides.
+    val grow = if (zoomRoom) width * ((FocusScale - 1f) / 2f) else 0.dp
     Row(
         Modifier
+            .padding(horizontal = (grow - 8.dp).coerceAtLeast(0.dp))
             .onFocusChanged { hasFocus = it.hasFocus }
             .graphicsLayer { scaleX = scale; scaleY = scale }
             .width(width)
@@ -417,6 +517,39 @@ private val EdgeFlushEvenly = object : Arrangement.Horizontal {
         for (i in order) {
             outPositions[i] = Math.round(x)
             x += sizes[i] + gap
+        }
+    }
+}
+
+/**
+ * A pinned app in the shortcuts pill: its own icon, round and as big as the glyphs, at full color
+ * (a white silhouette would turn most app icons into blobs); focused, it gets the same light pill
+ * and name as the shortcuts.
+ */
+@Composable
+private fun AppShortcut(app: InstalledApp, onClick: () -> Unit, onLongClick: () -> Unit, modifier: Modifier = Modifier) {
+    var focused by remember { mutableStateOf(false) }
+    Surface(
+        onClick = onClick,
+        onLongClick = onLongClick,
+        modifier = modifier.height(PillHeight).onFocusChanged { focused = it.isFocused },
+        shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(PillHeight / 2)),
+        scale = ClickableSurfaceDefaults.scale(focusedScale = 1f),
+        colors = ClickableSurfaceDefaults.colors(
+            containerColor = Color.Transparent,
+            contentColor = IdleContent,
+            focusedContainerColor = FuguetiLight,
+            focusedContentColor = FuguetiInk,
+        ),
+    ) {
+        Row(
+            Modifier.fillMaxHeight().padding(horizontal = ItemPadding),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(ItemLabelGap),
+        ) {
+            // The same size as the shortcuts' glyphs.
+            Box(Modifier.size(IconSize).clip(CircleShape)) { RoundAppContent(app) }
+            if (focused) Text(app.label, fontSize = LabelSize, maxLines = 1, softWrap = false)
         }
     }
 }
@@ -594,7 +727,7 @@ fun ClockWeather(
                 }
                 // The clock sits on the outer edge, the weather toward the pills.
                 if (!alignStart) temp()
-                Box(Modifier.heightIn(min = IconRowHeight), contentAlignment = box) { Clock(clockStyle) }
+                Box(Modifier.heightIn(min = IconRowHeight), contentAlignment = box) { Clock(clockStyle, belowAlpha = weatherAlpha) }
                 if (alignStart) temp()
             }
             if (layout == ClockLayout.BLOCK && weather != null) Column(
@@ -608,7 +741,7 @@ fun ClockWeather(
         return
     }
     Column(modifier, horizontalAlignment = h) {
-        Box(Modifier.heightIn(min = IconRowHeight), contentAlignment = box) { Clock(clockStyle) }
+        Box(Modifier.heightIn(min = IconRowHeight), contentAlignment = box) { Clock(clockStyle, belowAlpha = weatherAlpha) }
         Spacer(Modifier.height(LabelClearance - IconRowHeight))
         if (weather != null) Box(Modifier.alpha(weatherAlpha).width(0.dp).wrapContentWidth(h, unbounded = true)) {
             when (layout) {
