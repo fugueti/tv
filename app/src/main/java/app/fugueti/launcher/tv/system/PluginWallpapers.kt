@@ -42,6 +42,12 @@ object PluginWallpapers {
     /** The plugin wallpaper on screen (null when none, or it has no action): drives the top bar's ▶. */
     val current = MutableStateFlow<Item?>(null)
 
+    /**
+     * False until the plugin's first image is on screen (or it gave none): until then the top bar
+     * keeps the ▶'s place, so it does not appear later and push the other pills aside.
+     */
+    val settled = MutableStateFlow(false)
+
     /** Opens [item]'s actionUri (an http(s)/app link or an intent: URI). */
     fun open(context: Context, item: Item): Boolean {
         val uri = item.actionUri ?: return false

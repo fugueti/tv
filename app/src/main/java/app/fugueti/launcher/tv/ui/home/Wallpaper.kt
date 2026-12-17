@@ -212,6 +212,7 @@ private fun rememberPluginWallpaper(
         if (provider == null) {
             value = null
             PluginWallpapers.current.value = null
+            PluginWallpapers.settled.value = true
             return@produceState
         }
         var items = emptyList<PluginWallpapers.Item>()
@@ -235,6 +236,7 @@ private fun rememberPluginWallpaper(
                     PluginWallpapers.current.value = item.takeIf { i -> i.actionUri != null }
                 }
             }
+            PluginWallpapers.settled.value = true
             // Wake early when the plugin app is opened, so its new list shows as soon as home is back.
             withTimeoutOrNull(if (items.isEmpty()) PLUGIN_RETRY_MS else PLUGIN_ROTATE_MS) { PluginWallpapers.stale.first { it } }
             // Woken by the launch, home is still on screen for a moment: let the plugin app come to the

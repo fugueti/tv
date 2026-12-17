@@ -312,6 +312,7 @@ fun HomeScreen(
         }
         val pluginCurrent by PluginWallpapers.current.collectAsStateWithLifecycle()
         val pluginItem = pluginCurrent.takeIf { pluginBackdrop }
+        val pluginSettled by PluginWallpapers.settled.collectAsStateWithLifecycle()
         // The ▶ names the plugin it comes from ("Open Sofadrop title").
         val pluginName = remember(pluginBackdrop, state.settings.wallpaperPlugin, state.allApps) {
             if (pluginBackdrop) PluginWallpapers.find(context, state.settings.wallpaperPlugin)?.label else null
@@ -356,7 +357,9 @@ fun HomeScreen(
                 onScreensaver = system::startScreensaver,
                 onSystemPage = system::openSystemPage,
                 onSettings = system::openSettings,
-                onOpenWallpaper = pluginItem?.let { item -> { PluginWallpapers.open(context, item) } },
+                onOpenWallpaper = pluginItem?.let { item -> { PluginWallpapers.open(context, item) } }
+                    // Its first image is still loading: keep the ▶'s place (it does nothing yet).
+                    ?: if (pluginBackdrop && !pluginSettled) ({ }) else null,
                 openWallpaperFrom = pluginName,
                 // With an update waiting, the Fugueti icon goes straight to About to install it.
                 onLauncherSettings = {

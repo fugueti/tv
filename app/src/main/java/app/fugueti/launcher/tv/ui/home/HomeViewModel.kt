@@ -42,6 +42,7 @@ import kotlinx.coroutines.flow.shareIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.flow.first
+import app.fugueti.launcher.tv.data.LauncherSettings
 import kotlin.time.Duration.Companion.minutes
 
 class HomeViewModel(
@@ -111,7 +112,15 @@ class HomeViewModel(
             buildHomeState(apps, settings, m, w, ch, r)
         }
             .onEach { if (it.movingPackage == null && it.movingRow == null) app.lastHomeState = it }
-            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), app.lastHomeState ?: HomeUiState())
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), app.lastHomeState ?: coldStartState())
+
+    /**
+     * After the system kills the process (low-RAM TVs, e.g. TCL, while another app is open), the home
+     * screen comes back with no cached state. Read the saved settings before the first frame so it is
+     * not drawn once with the default layout (big top bar) and then redrawn with the user's.
+     */
+    private fun coldStartState(): HomeUiState =
+        HomeUiState(settings = runCatching { kotlinx.coroutines.runBlocking { prefs.settings.first() } }.getOrDefault(LauncherSettings()))
 
     // --- Move mode --------------------------------------------------------------------------
 
