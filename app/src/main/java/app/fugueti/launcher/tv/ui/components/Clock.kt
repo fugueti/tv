@@ -32,6 +32,8 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.tv.material3.Text
@@ -86,11 +88,16 @@ fun Clock(
     // Date and AM/PM scale with the time, but never below the weather detail text (13 sp).
     val small = TextStyle(fontFamily = FuguetiFont, fontSize = maxOf(fontSize.value * 0.3f, 13f).sp, fontWeight = FontWeight.Light, color = ClockColor)
 
+    // Measured, not by size: the date stays only when time + date fit in the bar's height.
+    val density = LocalDensity.current
+    var columnHeight by remember(style) { mutableIntStateOf(0) }
+    val dateBelowFits = style.date == ClockDate.BELOW && columnHeight > 0 &&
+        with(density) { columnHeight.toDp() } <= ClockFitHeight
     val time: @Composable () -> Unit = {
         Text(hours + sep + minutes, style = textStyle)
     }
     val timeWithAmPm: @Composable () -> Unit = {
-        val bottom = LocalClockBottom.current
+        val bottom = LocalClockBottom.current.takeUnless { dateBelowFits }
         Row(
             Modifier.onGloballyPositioned { bottom?.floatValue = it.boundsInWindow().bottom },
             verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -108,13 +115,25 @@ fun Clock(
             timeWithAmPm()
             Text(dateText!!, style = small)
         }
-        ClockDate.BELOW -> Column(modifier, horizontalAlignment = Alignment.End) {
+        ClockDate.BELOW -> Column(
+            modifier.onSizeChanged { columnHeight = it.height }, horizontalAlignment = Alignment.End,
+        ) {
             timeWithAmPm()
-            Text(dateText!!, style = small, modifier = Modifier.alpha(belowAlpha))
+            // Fits in the bar: it stays (scrolled tiles stop under it). Otherwise it hangs over the
+            // grid and fades out with the weather.
+            val bottom = LocalClockBottom.current
+            Text(
+                dateText!!, style = small,
+                modifier = if (dateBelowFits) Modifier.onGloballyPositioned { bottom?.floatValue = it.boundsInWindow().bottom }
+                else Modifier.alpha(belowAlpha),
+            )
         }
         ClockDate.NONE -> Column(modifier, horizontalAlignment = Alignment.End) { timeWithAmPm() }
     }
 }
+
+/** Time + date taller than this hang below the top bar's icon row. */
+private val ClockFitHeight = 72.dp
 
 /** Where the home screen wants the bottom of the clock's digits (window px), to stop scrolled tiles above it. */
 val LocalClockBottom = androidx.compose.runtime.staticCompositionLocalOf<androidx.compose.runtime.MutableFloatState?> { null }
