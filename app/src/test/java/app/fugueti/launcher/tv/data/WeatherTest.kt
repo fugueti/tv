@@ -14,6 +14,13 @@ class WeatherTest {
     }
 
     @Test
+    fun cityWithStateIsAlsoTriedWithAComma() {
+        assertEquals(listOf("São Paulo - SP", "São Paulo, SP"), geocodeQueries("São Paulo - SP"))
+        assertEquals(listOf("São Paulo/SP", "São Paulo, SP"), geocodeQueries("São Paulo/SP"))
+        assertEquals(listOf("Stratford-upon-Avon"), geocodeQueries("Stratford-upon-Avon"))
+    }
+
+    @Test
     fun mapsWeatherCodes() {
         assertEquals(R.string.weather_clear, descriptionFor(0))
         assertEquals(R.string.weather_rain, descriptionFor(63))

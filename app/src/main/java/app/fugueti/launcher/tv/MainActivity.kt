@@ -268,17 +268,27 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    /** Copies the image into app storage: the original may be deleted or become inaccessible. */
+    /**
+     * Keeps a copy in app storage (the original may be deleted or become inaccessible), upright and
+     * at the screen's size: a camera photo as is was decoded whole on every start and bloated backups.
+     */
     private fun saveCustomWallpaper(uri: Uri) {
         lifecycleScope.launch {
             val saved = withContext(Dispatchers.IO) {
                 runCatching {
                     val target = viewModel.prefs.customWallpaperFile
                     val tmp = java.io.File(target.parentFile, target.name + ".tmp")
-                    contentResolver.openInputStream(uri)!!.use { input ->
-                        tmp.outputStream().use { input.copyTo(it) }
-                    }
-                    tmp.renameTo(target)
+                    // At least 1080p, so a backup made on a 720p TV still looks right on a larger one.
+                    val metrics = resources.displayMetrics
+                    val width = maxOf(1920, metrics.widthPixels)
+                    val height = (width.toLong() * metrics.heightPixels / metrics.widthPixels).toInt()
+                    val bitmap = app.fugueti.launcher.tv.data.decodeCover(
+                        width, height, app.fugueti.launcher.tv.data.maxDecodePixels((application as FuguetiApp).lowRam),
+                    ) { contentResolver.openInputStream(uri)!! } ?: error("not an image")
+                    val ok = tmp.outputStream().use { bitmap.compress(android.graphics.Bitmap.CompressFormat.JPEG, 95, it) }
+                    bitmap.recycle()
+                    if (!ok || !tmp.renameTo(target)) { tmp.delete(); error("wallpaper not written") }
+                    true
                 }.getOrDefault(false)
             }
             if (saved) viewModel.onCustomWallpaperSaved() else toast(getString(R.string.wallpaper_failed))

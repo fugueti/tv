@@ -44,7 +44,7 @@ object AppVersion {
 }
 
 /** The latest GitHub release when it is newer than the installed version. */
-data class FoundUpdate(val version: String, val url: String, val sha256: String?)
+data class FoundUpdate(val version: String, val url: String, val sha256: String)
 
 /** What About shows below the version (same steps as Fugueti Launcher). */
 sealed interface UpdateState {
@@ -67,7 +67,8 @@ object Updates {
     private const val LATEST_URL = "https://api.github.com/repos/fugueti/tv/releases/latest"
     private const val SITE_LATEST_URL = "https://github.com/fugueti/tv/releases/latest"
     private const val SITE_DOWNLOAD_URL = "https://github.com/fugueti/tv/releases/download"
-    private const val APK_SUFFIX = ".release.apk"
+
+    private val SHA256 = Regex("[0-9a-fA-F]{64}")
 
     private val CHECK_TIME: LocalTime = LocalTime.of(10, 0)
     private val CHECK_WINDOW: Duration = Duration.ofMinutes(30)
@@ -217,7 +218,7 @@ object Updates {
         val tag = tagFromLocation(location) ?: error("no tag in $location")
         if (!AppVersion.isNewer(tag, current)) return null
         val version = tag.removePrefix("v")
-        val apk = "FuguetiTV-$version$APK_SUFFIX"
+        val apk = apkName(version)
         // Without the API's digest the checksum file is required: no unverified APK is installed.
         val sums = readText("$SITE_DOWNLOAD_URL/$tag/SHA256SUMS.txt")
         val sha = shaFromSums(sums, apk) ?: error("$apk not in SHA256SUMS.txt")
@@ -245,7 +246,7 @@ object Updates {
     /** The hash of [file] in a `sha256sum` listing ("<hash>  <name>" or "<hash> *<name>"). */
     fun shaFromSums(sums: String, file: String): String? = sums.lineSequence()
         .map { it.trim().split(Regex("\\s+"), limit = 2) }
-        .firstOrNull { it.size == 2 && it[1].removePrefix("*") == file && it[0].matches(Regex("[0-9a-fA-F]{64}")) }
+        .firstOrNull { it.size == 2 && it[1].removePrefix("*") == file && SHA256.matches(it[0]) }
         ?.get(0)?.lowercase()
 
     /** Debug builds only: `setprop debug.fugueti.update.site 1` skips the API to test the fallback. */
@@ -256,19 +257,34 @@ object Updates {
         }.getOrDefault(false)
     }
 
-    /** The release's APK when its tag is newer than [current]. */
-    fun parseRelease(json: String, current: String): FoundUpdate? {
+    /** The only file of a release the updater takes, as named by the build. */
+    private fun apkName(version: String) = "FuguetiTV-$version.release.apk"
+
+    /** A file of a release; [digest] is GitHub's "sha256:<hash>". */
+    data class Asset(val name: String, val url: String, val digest: String)
+
+    private fun parseRelease(json: String, current: String): FoundUpdate? {
         val release = JSONObject(json)
-        val tag = release.getString("tag_name")
-        if (release.optBoolean("prerelease") || !AppVersion.isNewer(tag, current)) return null
+        if (release.optBoolean("prerelease")) return null
         val assets = release.getJSONArray("assets")
-        for (i in 0 until assets.length()) {
-            val asset = assets.getJSONObject(i)
-            if (!asset.getString("name").endsWith(APK_SUFFIX)) continue
-            val sha = asset.optString("digest").takeIf { it.startsWith("sha256:") }?.removePrefix("sha256:")
-            return FoundUpdate(tag.removePrefix("v"), asset.getString("browser_download_url"), sha)
-        }
-        return null
+        return findUpdate(
+            tag = release.getString("tag_name"),
+            assets = (0 until assets.length()).map { assets.getJSONObject(it) }
+                .map { Asset(it.getString("name"), it.getString("browser_download_url"), it.optString("digest")) },
+            current = current,
+        )
+    }
+
+    /**
+     * The APK of release [tag] when it is newer than [current]. Throws when the release does not
+     * have that APK or its SHA-256 (e.g. still being published): nothing unverified is installed.
+     */
+    fun findUpdate(tag: String, assets: List<Asset>, current: String): FoundUpdate? {
+        if (!AppVersion.isNewer(tag, current)) return null
+        val version = tag.removePrefix("v")
+        val apk = assets.firstOrNull { it.name == apkName(version) } ?: error("${apkName(version)} not in release $tag")
+        val sha = apk.digest.takeIf { it.startsWith("sha256:") }?.removePrefix("sha256:")?.takeIf(SHA256::matches) ?: error("no SHA-256 for ${apk.name}")
+        return FoundUpdate(version, apk.url, sha.lowercase())
     }
 
     fun download(context: Context) {
@@ -318,12 +334,10 @@ object Updates {
         } finally {
             connection.disconnect()
         }
-        if (update.sha256 != null) {
-            val hash = digest.digest().joinToString("") { "%02x".format(it) }
-            if (!hash.equals(update.sha256, ignoreCase = true)) {
-                file.delete()
-                error("SHA-256 mismatch")
-            }
+        val hash = digest.digest().joinToString("") { "%02x".format(it) }
+        if (!hash.equals(update.sha256, ignoreCase = true)) {
+            file.delete()
+            error("SHA-256 mismatch")
         }
         return file
     }
@@ -360,11 +374,13 @@ object Updates {
         val p = prefs(context)
         val version = p.getString(KEY_VERSION, null) ?: return null
         val url = p.getString(KEY_URL, null) ?: return null
-        if (!AppVersion.isNewer(version, currentVersion(context))) {
+        // Older versions could store one without its hash: the next check finds it again.
+        val sha = p.getString(KEY_SHA, null)
+        if (sha == null || !AppVersion.isNewer(version, currentVersion(context))) {
             store(context, null)
             return null
         }
-        return FoundUpdate(version, url, p.getString(KEY_SHA, null))
+        return FoundUpdate(version, url, sha)
     }
 }
 

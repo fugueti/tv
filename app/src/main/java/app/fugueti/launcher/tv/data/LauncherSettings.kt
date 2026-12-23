@@ -40,6 +40,9 @@ enum class AppStyle { BANNER, ROUND, SQUARE }
 /** Grid density: Medium is the original 8 banners / 9 icons per row. */
 enum class AppSize(val bannerColumns: Int, val iconColumns: Int) { SMALL(10, 11), MEDIUM(8, 9), LARGE(6, 7) }
 
+/** How see-through the apps are over the art or wallpaper; the focused one is always solid. */
+enum class AppTransparency(val alpha: Float) { OFF(1f), LIGHT(0.85f), MEDIUM(0.7f), HIGH(0.5f) }
+
 /** When an app's name shows under its tile. */
 enum class AppNames { FOCUS, ALWAYS, NEVER }
 
@@ -122,6 +125,7 @@ data class LauncherSettings(
     val profileAccount: String? = null,
     val appStyle: AppStyle = AppStyle.BANNER,
     val appSize: AppSize = AppSize.MEDIUM,
+    val appTransparency: AppTransparency = AppTransparency.OFF,
     val appNames: AppNames = AppNames.FOCUS,
     /** Icon pack applied to every app (its package); null = the apps' own banners and icons. */
     val iconPack: String? = null,
@@ -131,11 +135,13 @@ data class LauncherSettings(
     val featuredEnabled: Boolean = true,
     /** How many titles the Spotlight rotates through (3, 5 or 10). */
     val featuredCount: Int = 3,
+    /** The spotlight's logo and text on the right side of the screen. */
+    val featuredRight: Boolean = false,
     /** Suggestion rows above the apps (Google TV order); off = apps first. */
     val suggestionsFirst: Boolean = false,
     /** Channel rows on the home screen; off keeps only the Spotlight. */
     val rowsShown: Boolean = true,
-    /** Spotlight items the user cleared (FeaturedRepository.keyOf); they never come back. */
+    /** Spotlight items the user cleared (FeaturedRepository.seriesKey or cardKey); they come back after 30 days. */
     val featuredDismissed: Set<String> = emptySet(),
     val addTile: AddTile = AddTile.SHOWN,
     val leftEdge: LeftEdge = LeftEdge.NOTHING,

@@ -21,6 +21,7 @@ import app.fugueti.launcher.tv.data.compassIndex
 import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -178,6 +179,20 @@ fun TopBar(
           // Pinned apps that are installed (an uninstalled one is skipped, its place kept).
           val appShown: (String) -> Boolean = { pkg -> apps.any { it.packageName == pkg } }
           val onScreen: (TopBarItem) -> Boolean = { layout.isShown(it) && (it != TopBarItem.OPEN_TITLE || onOpenWallpaper != null) }
+          /** Long-press menu of [item]; empty for Fugueti alone in the bar (it cannot hide or move): no menu then. */
+          fun itemActions(item: TopBarItem): List<MenuAction> {
+            val siblings = if (item in TopBarPill.SHORTCUTS.items) layout.shortcuts.count(onScreen) + apps.size
+                else layout.pills.count { it == TopBarPill.SHORTCUTS || onScreen(it.items.single()) }
+            return buildList {
+                if (item == TopBarItem.PROFILE) add(MenuAction(R.string.profile_choose, R.drawable.ic_person, onChooseAccount))
+                if (siblings > 1) add(MenuAction(R.string.menu_move, R.drawable.ic_menu_move) { moveStart = layout; onMoving(item) })
+                if (item.canHide) add(MenuAction(R.string.menu_hide, R.drawable.ic_menu_hide) {
+                    onLayoutChange(layout.withShown(item, false))
+                    // Fugueti always stays: focus goes there instead of jumping to the grid.
+                    runCatching { focuser(TopBarItem.FUGUETI).requestFocus() }
+                })
+            }
+          }
           // OK held 500 ms opens the menu, also where the key does not repeat (emulator, some
           // remotes), like the app tiles. Returns whether the event is consumed, null = not ours.
           val scope = rememberCoroutineScope()
@@ -185,6 +200,7 @@ fun TopBar(
           val held = remember { BooleanArray(1) }
           fun holdForMenu(e: androidx.compose.ui.input.key.KeyEvent, item: TopBarItem): Boolean? {
               if (e.key != Key.DirectionCenter && e.key != Key.Enter && e.key != Key.NumPadEnter) return null
+              if (menuFor == null && itemActions(item).isEmpty()) return null
               val native = e.nativeKeyEvent
               return when (native.action) {
                   android.view.KeyEvent.ACTION_DOWN -> if (menuFor != null) null else if (native.repeatCount == 0) {
@@ -223,7 +239,7 @@ fun TopBar(
                       else -> false
                   }
               }
-          val openMenu: (TopBarItem) -> Unit = { if (moving == null) menuFor = it }
+          val openMenu: (TopBarItem) -> Unit = { if (moving == null && itemActions(it).isNotEmpty()) menuFor = it }
           // Pinned apps: their own menu (Move, Remove from top bar).
           var appMenuFor by remember { mutableStateOf<InstalledApp?>(null) }
           val appBounds = remember { mutableMapOf<String, Rect>() }
@@ -292,19 +308,8 @@ fun TopBar(
           // The moved entry keeps focus while its composable changes place.
           LaunchedEffect(moving, layout) { moving?.let { runCatching { focuser(it).requestFocus() } } }
           menuFor?.let { item ->
-              val siblings = if (item in TopBarPill.SHORTCUTS.items) layout.shortcuts.count(onScreen) + apps.size
-                  else layout.pills.count { it == TopBarPill.SHORTCUTS || onScreen(it.items.single()) }
-              val actions = buildList {
-                  if (item == TopBarItem.PROFILE) add(MenuAction(R.string.profile_choose, R.drawable.ic_person, onChooseAccount))
-                  if (siblings > 1) add(MenuAction(R.string.menu_move, R.drawable.ic_menu_move) { moveStart = layout; onMoving(item) })
-                  if (item.canHide) add(MenuAction(R.string.menu_hide, R.drawable.ic_menu_hide) {
-                      onLayoutChange(layout.withShown(item, false))
-                      // Fugueti always stays: focus goes there instead of jumping to the grid.
-                      runCatching { focuser(TopBarItem.FUGUETI).requestFocus() }
-                  })
-              }
               AppMenu(
-                  actions = actions,
+                  actions = itemActions(item),
                   title = stringResource(topBarItemName(item)),
                   anchor = bounds[item] ?: Rect.Zero,
                   anchorShape = RoundedCornerShape(PillHeight / 2),
@@ -329,7 +334,9 @@ fun TopBar(
             }
             pills.forEachIndexed { i, pill -> key(pill) {
                 if (i > 0) Spacer(Modifier.width(16.dp))
-                Box(Modifier.padding(top = (IconRowHeight / layout.scale - PillHeight) / 2)) {
+                // Search gets what the other pills leave, wherever it is: it is the one that can shrink.
+                val room = if (pill == TopBarPill.SEARCH) Modifier.weight(1f, fill = false) else Modifier
+                Box(room.padding(top = (IconRowHeight / layout.scale - PillHeight) / 2)) {
                     when (pill) {
                         TopBarPill.PROFILE -> ProfileButton(profileAccount, onProfile, { openMenu(TopBarItem.PROFILE) }, editable(TopBarItem.PROFILE))
                         TopBarPill.SEARCH -> SearchPill(onSearch, { openMenu(TopBarItem.SEARCH) }, editable(TopBarItem.SEARCH))
@@ -416,39 +423,57 @@ private fun ProfileButton(account: String?, onClick: () -> Unit, onLongClick: ()
     }
 }
 
-/** Translucent pill with "Search"; focused it turns light and shows the full hint (Google TV style). */
+/**
+ * Translucent pill with "Search"; focused it turns light and shows the full hint (Google TV style).
+ * Text that does not fit is never cut: the hint gives way to "Search", and that to the icon alone.
+ */
 @Composable
 private fun SearchPill(onClick: () -> Unit, onLongClick: () -> Unit, modifier: Modifier = Modifier) {
     var focused by remember { mutableStateOf(false) }
-    Surface(
-        onClick = onClick,
-        onLongClick = onLongClick,
-        modifier = modifier.height(PillHeight).onFocusChanged { focused = it.isFocused },
-        shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(PillHeight / 2)),
-        scale = ClickableSurfaceDefaults.scale(focusedScale = FocusScale),
-        colors = ClickableSurfaceDefaults.colors(
-            containerColor = LocalPillColor.current,
-            contentColor = IdleContent,
-            focusedContainerColor = FuguetiLight,
-            focusedContentColor = FuguetiInk,
-        ),
-    ) {
-        Row(
-            Modifier.padding(start = 14.dp, end = 18.dp).fillMaxHeight().animateContentSize(tween(180)),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
+    val measurer = rememberTextMeasurer()
+    // As the label is drawn (theme letter spacing included).
+    val style = LocalTextStyle.current.merge(TextStyle(fontFamily = FuguetiFont, fontSize = LabelSize, fontWeight = FontWeight.Normal))
+    val short = stringResource(R.string.search_short)
+    val hint = stringResource(R.string.search_hint)
+    BoxWithConstraints {
+        val room = constraints.maxWidth
+        val density = LocalDensity.current
+        val label = remember(focused, room, short, hint, style, density) {
+            val around = with(density) { (SearchStart + IconSize + SearchGap + SearchEnd).roundToPx() }
+            (if (focused) listOf(hint, short) else listOf(short)).firstOrNull { around + measurer.measure(it, style, maxLines = 1).size.width <= room }
+        }
+        Surface(
+            onClick = onClick,
+            onLongClick = onLongClick,
+            modifier = modifier.height(PillHeight).onFocusChanged { focused = it.isFocused },
+            shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(PillHeight / 2)),
+            scale = ClickableSurfaceDefaults.scale(focusedScale = FocusScale),
+            colors = ClickableSurfaceDefaults.colors(
+                containerColor = LocalPillColor.current,
+                contentColor = IdleContent,
+                focusedContainerColor = FuguetiLight,
+                focusedContentColor = FuguetiInk,
+            ),
         ) {
-            Icon(painterResource(R.drawable.ic_search), contentDescription = null, modifier = Modifier.size(IconSize))
-            Text(
-                stringResource(if (focused) R.string.search_hint else R.string.search_short),
-                fontSize = 15.sp,
+            // The icon alone makes a circle, like the profile.
+            val icon = (PillHeight - IconSize) / 2
+            Row(
+                Modifier.padding(start = if (label == null) icon else SearchStart, end = if (label == null) icon else SearchEnd)
+                    .fillMaxHeight().animateContentSize(tween(180)),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(SearchGap),
+            ) {
+                Icon(painterResource(R.drawable.ic_search), contentDescription = if (label == null) short else null, modifier = Modifier.size(IconSize))
                 // Normal (400): about the stroke of the outline icons in the shortcut pill.
-                fontWeight = FontWeight.Normal,
-                maxLines = 1,
-            )
+                if (label != null) Text(label, style = style, maxLines = 1, softWrap = false)
+            }
         }
     }
 }
+
+private val SearchStart = 14.dp
+private val SearchGap = 10.dp
+private val SearchEnd = 18.dp
 
 /**
  * The four shortcuts in one translucent pill. Like the profile and search, the whole pill grows

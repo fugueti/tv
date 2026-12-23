@@ -131,12 +131,14 @@ class ChannelRepository(context: Context, private val watchNextTitle: String, pr
                 byChannel.getOrPut(c.long("channel_id")) { mutableListOf() } += c.int("weight", 0) to program
             }
         }
-        return channels.mapNotNull { ch ->
+        // Before empty channels are dropped, so a key does not change when a channel fills up.
+        val keys = uniqueKeys(channels.map { "ch:${it.pkg}:${it.name.replace('\n', ' ')}" })
+        return channels.mapIndexedNotNull { i, ch ->
             val programs = byChannel[ch.id].orEmpty().sortedByDescending { it.first }.map { it.second }.take(maxPerRow)
-            if (programs.isEmpty()) return@mapNotNull null
+            if (programs.isEmpty()) return@mapIndexedNotNull null
             val app = appLabel(ch.pkg)
             TvRow(
-                key = "ch:${ch.pkg}:${ch.name}",
+                key = keys[i],
                 title = when {
                     ch.name.isBlank() || ch.name.equals(app, ignoreCase = true) -> app
                     app.isBlank() -> ch.name
@@ -188,6 +190,21 @@ class ChannelRepository(context: Context, private val watchNextTitle: String, pr
         private val CHANNELS: Uri = Uri.parse("content://android.media.tv/channel")
         private val PREVIEW_PROGRAMS: Uri = Uri.parse("content://android.media.tv/preview_program")
         private val WATCH_NEXT: Uri = Uri.parse("content://android.media.tv/watch_next_program")
+    }
+}
+
+/**
+ * An app may publish two channels with the same name; two rows with the same key crash the home
+ * grid. The first keeps its key (saved orders still match), the next ones get "#2", "#3"…
+ */
+internal fun uniqueKeys(keys: List<String>): List<String> {
+    val taken = keys.toHashSet()
+    val seen = HashSet<String>()
+    return keys.map { key ->
+        if (seen.add(key)) return@map key
+        var n = 2
+        while (!taken.add("$key#$n")) n++
+        "$key#$n"
     }
 }
 

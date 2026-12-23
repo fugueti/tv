@@ -83,6 +83,7 @@
     <string name="weather_city">Ubicación</string>
     <string name="weather_city_auto">Automática (aproximada, por dirección IP)</string>
     <string name="weather_city_hint">Nombre de la ciudad o “lat, lon”. Vacío = automática</string>
+    <string name="weather_city_not_found">No se encontró “%1$s”</string>
     <string name="weather_attribution">Datos del clima de Open-Meteo.com</string>
     <string name="weather_clear">Despejado</string>
     <string name="weather_partly_cloudy">Parcialmente nublado</string>
@@ -146,6 +147,7 @@
     <string name="reset_cancel">Cancelar</string>
     <string name="reset_confirm">Restablecer todo</string>
     <string name="featured_resume">Reanudar</string>
+    <string name="featured_resume_on">Reanudar en %1$s</string>
     <string name="featured_dismiss">Descartar</string>
     <string name="rows_first">Filas encima de las apps</string>
     <string name="rows_first_desc">Filas primero, apps debajo</string>
@@ -153,6 +155,7 @@
     <string name="featured_show">Mostrar destacados</string>
     <string name="featured_show_desc">Películas y series de Seguir viendo, imágenes renovadas cada día</string>
     <string name="featured_count">Títulos</string>
+    <string name="featured_side">Lado del texto</string>
     <plurals name="featured_count_value">
         <item quantity="one">%d título</item>
         <item quantity="other">%d títulos</item>
@@ -244,6 +247,7 @@
     <string name="icon_image_failed">No se pudo usar esta imagen</string>
     <string name="app_style_square">Iconos cuadrados</string>
     <string name="app_size">Tamaño de las apps</string>
+    <string name="app_transparency">Transparencia de las apps</string>
     <string name="app_names">Etiquetas</string>
     <string name="app_names_focus">Al enfocar</string>
     <string name="app_names_always">Siempre</string>

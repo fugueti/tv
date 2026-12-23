@@ -1,8 +1,6 @@
 package app.fugueti.launcher.tv.ui.home
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.relocation.BringIntoViewRequester
-import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -13,6 +11,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -36,17 +36,24 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
-import androidx.tv.material3.Surface
 import androidx.tv.material3.ClickableSurfaceDefaults
+import androidx.tv.material3.Surface
 import androidx.tv.material3.Text
 import app.fugueti.launcher.tv.R
 import app.fugueti.launcher.tv.data.InstalledApp
@@ -102,13 +109,16 @@ fun FolderRow(
     rowGap: Dp,
     /** A last tile after the apps ("+" to add more), or null. */
     addTile: (@Composable (Modifier) -> Unit)? = null,
+    /** Left and Right go on to the previous and next line, like the grid, and stop at the ends. */
+    navigate: Boolean = true,
     tile: @Composable (index: Int, app: InstalledApp, modifier: Modifier) -> Unit,
 ) {
-    val first = remember { FocusRequester() }
+    val cellFocus = remember { mutableListOf<FocusRequester>() }
+    val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     val whole = remember { BringIntoViewRequester() }
     LaunchedEffect(folder.packageName) {
         withFrameNanos { }
-        runCatching { first.requestFocus() }
+        cellFocus.firstOrNull().tryFocus()
         // The whole folder (and its names) on screen, not only the focused tile.
         withFrameNanos { }
         whole.bringIntoView()
@@ -130,11 +140,22 @@ fun FolderRow(
             Column(verticalArrangement = Arrangement.spacedBy(rowGap)) {
             // null: the "+" tile's cell.
             val cells: List<InstalledApp?> = folder.folderApps.orEmpty() + if (addTile != null) listOf(null) else emptyList()
+            while (cellFocus.size < cells.size) cellFocus += FocusRequester()
             cells.chunked(columns).forEachIndexed { r, line ->
                 Row(horizontalArrangement = Arrangement.spacedBy(gap)) {
                     line.forEachIndexed { c, app ->
                         val i = r * columns + c
-                        val m = Modifier.width(tileWidth).then(if (i == 0) Modifier.focusRequester(first) else Modifier)
+                        val m = Modifier.width(tileWidth).focusRequester(cellFocus[i]).onPreviewKeyEvent { e ->
+                            if (!navigate || e.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                            val to = when (e.key) {
+                                if (rtl) Key.DirectionRight else Key.DirectionLeft -> if (c == 0) i - 1 else return@onPreviewKeyEvent false
+                                if (rtl) Key.DirectionLeft else Key.DirectionRight -> if (c == line.lastIndex) i + 1 else return@onPreviewKeyEvent false
+                                else -> return@onPreviewKeyEvent false
+                            }
+                            if (to in cells.indices) cellFocus[to].tryFocus()
+                            // Consumed at the ends too: Left here is not the screen's edge.
+                            true
+                        }
                         if (app != null) tile(i, app, m) else addTile?.invoke(m)
                     }
                 }

@@ -39,15 +39,16 @@ class AppRepository(context: Context) {
      */
     fun queryInputs(): List<InstalledApp> = runCatching {
         tvInputs?.tvInputList.orEmpty()
-            .filter { it.isPassthroughInput && it.parentId == null && !it.isHidden(context) }
-            .map { info ->
+            // One at a time: an input the TV's software describes badly must not take the others away.
+            .mapReadable { info ->
+                if (!info.isPassthroughInput || info.parentId != null || info.isHidden(context)) return@mapReadable null
                 val label = (info.loadCustomLabel(context) ?: info.loadLabel(context)).toString()
                 InstalledApp(
                     packageName = INPUT_PREFIX + info.id,
                     activityName = "",
                     label = label,
                     isLeanback = true,
-                    // After every app by default (install order), in the TV's own input order.
+                    // After every app by default (install order), by name.
                     firstInstallTime = Long.MAX_VALUE,
                     inputId = info.id,
                 )
@@ -71,7 +72,7 @@ class AppRepository(context: Context) {
         mergeLaunchables(
             leanback = query(Intent.CATEGORY_LEANBACK_LAUNCHER, isLeanback = true),
             launcher = query(Intent.CATEGORY_LAUNCHER, isLeanback = false),
-            selfPackage = LAUNCHER_PACKAGE,
+            selfPackages = LAUNCHER_PACKAGES,
         )
 
     private fun query(category: String, isLeanback: Boolean): List<InstalledApp> {
@@ -128,25 +129,29 @@ class AppRepository(context: Context) {
     }
 }
 
-/** Base launcher id; variants (".debug", older builds) share this prefix. */
-internal const val LAUNCHER_PACKAGE = "app.fugueti.launcher.tv"
+/** Like mapNotNull, but an item that throws is left out instead of losing the whole list. */
+internal fun <T, R : Any> Iterable<T>.mapReadable(transform: (T) -> R?): List<R> =
+    mapNotNull { item -> runCatching { transform(item) }.getOrNull() }
+
+/** Launcher ids (GitHub and Play builds); variants (".debug", older builds) share these prefixes. */
+internal val LAUNCHER_PACKAGES = listOf("app.fugueti.launcher.tv", "app.fugueti.launcher.play")
 
 /** Grid key prefix of TV input tiles (they share the apps' order and hidden lists). */
 internal const val INPUT_PREFIX = "input:"
 
 /**
  * Merges both categories: a TV (leanback) entry wins over the LAUNCHER entry of the same package;
- * the launcher itself (any package variant) is excluded. Sorted by label.
+ * the launcher itself (any build or variant) is excluded. Sorted by label.
  */
 internal fun mergeLaunchables(
     leanback: List<InstalledApp>,
     launcher: List<InstalledApp>,
-    selfPackage: String,
+    selfPackages: List<String>,
     collator: Comparator<Any> = Collator.getInstance(),
 ): List<InstalledApp> {
     val byPackage = LinkedHashMap<String, InstalledApp>()
     for (app in leanback + launcher) {
-        if (app.packageName == selfPackage || app.packageName.startsWith("$selfPackage.")) continue
+        if (selfPackages.any { app.packageName == it || app.packageName.startsWith("$it.") }) continue
         byPackage.putIfAbsent(app.packageName, app)
     }
     return byPackage.values.sortedWith(compareBy(collator) { it.label })

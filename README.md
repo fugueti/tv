@@ -57,16 +57,20 @@ to the TV program guide. `SHA256SUMS.txt` in each
   hide the "+" tile (or show it only when you press ▶ after the last app) and turn ◀ on the first
   item of a row into a shortcut (screensaver, timer, inputs or settings). Turn on *Apps → Inputs* to
   add HDMI and other TV inputs as tiles that switch to that input.
+  *Apps → App transparency* lets the art behind show through the apps (15%, 30% or 50%).
 
   <img alt="Long-press menu on an app" src="docs/screenshot-menu.webp" width="480px">
 - **Clock:** thin, light, regular or bold; small, medium or large; optional date below or beside
   it; 12-hour, 24-hour or the system setting; `:`, space or `·` separator
   (*Fugueti → Clock & Weather → Clock layout*).
 - **Spotlight:** up to three movies or series you are already watching, with art and details,
-  at the top of the home screen; Resume plays it, the X hides that series for 30 days
+  at the top of the home screen; move onto it to open it. OK resumes, ▶ goes to the next one
+  and ◀ brings out Dismiss, which hides that series for 30 days. Its text
+  can sit on the left or the right side
   (*Fugueti → Suggestions → Spotlight*).
 - **Google TV rows:** *Continue watching* and each app's channels (Stremio, YouTube, Netflix…).
-  The focused card's title shows under it. Press ◀ on the first poster of a row (or long press a
+  The focused card's title shows under it. ▶ on a row's last poster goes on to the next row, and ◀ on
+  the first one back to the row above. Hold ◀ on the first poster of a row (or long press a
   poster) to move or hide that row, or reorder them all in *Suggestions → Rows → Order*; turn each
   source on or off in *Fugueti → Suggestions → Sources*, hide the rows and keep only the Spotlight,
   or put them above the apps in *Suggestions → Rows*.

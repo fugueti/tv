@@ -77,6 +77,9 @@ fun rememberAppImage(app: InstalledApp): AppImage? {
 /** Focus zoom of the banner tiles: smaller for large banners, so the focused one stays clear of its neighbors. */
 val LocalTileZoom = androidx.compose.runtime.compositionLocalOf { 1.2f }
 
+/** Opacity of the apps at rest (Fugueti > Apps > App transparency). */
+val LocalTileAlpha = androidx.compose.runtime.compositionLocalOf { 1f }
+
 /** 16:9 card with the shared look of every grid tile (zoom and border on focus). */
 @Composable
 fun TileCard(
@@ -85,9 +88,11 @@ fun TileCard(
     onLongClick: (() -> Unit)? = null,
     containerColor: Color = MaterialTheme.colorScheme.surfaceVariant,
     lifted: Boolean = false,
+    restAlpha: Float = 1f,
     content: @Composable BoxScope.() -> Unit,
 ) {
     FocusCard(
+        restAlpha = restAlpha,
         onClick = onClick,
         onLongClick = onLongClick,
         modifier = modifier.aspectRatio(16f / 9f),
@@ -110,9 +115,11 @@ fun RoundTileCard(
     containerColor: Color = MaterialTheme.colorScheme.surfaceVariant,
     lifted: Boolean = false,
     shape: Shape = CircleShape,
+    restAlpha: Float = 1f,
     content: @Composable BoxScope.() -> Unit,
 ) {
     FocusCard(
+        restAlpha = restAlpha,
         onClick = onClick,
         onLongClick = onLongClick,
         modifier = modifier.aspectRatio(1f),
@@ -144,6 +151,8 @@ fun FocusCard(
     modifier: Modifier = Modifier,
     onLongClick: (() -> Unit)? = null,
     contentColor: Color = contentColorFor(containerColor),
+    /** Opacity while not focused; it turns solid along with the zoom. */
+    restAlpha: Float = 1f,
     content: @Composable BoxScope.() -> Unit,
 ) {
     val scope = rememberCoroutineScope()
@@ -199,6 +208,11 @@ fun FocusCard(
             .graphicsLayer {
                 scaleX = scale.value
                 scaleY = scale.value
+                if (restAlpha < 1f) {
+                    alpha = restAlpha + (1f - restAlpha) * ((scale.value - 1f) / (target - 1f)).coerceIn(0f, 1f)
+                    // Each draw takes the alpha itself: no off-screen buffer per tile.
+                    compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.ModulateAlpha
+                }
                 this.shape = shape
                 clip = true
             }
@@ -228,7 +242,7 @@ private val ZoomOut = tween<Float>(durationMillis = 200, easing = ZoomEasing)
 
 /** The app's icon as a circle (see AppImageLoader.loadRound); its name until it loads. */
 @Composable
-fun RoundAppContent(app: InstalledApp, square: Boolean = false, columns: Int = 9) {
+fun RoundAppContent(app: InstalledApp, square: Boolean = false, columns: Int = 9, card: Color = Color.Transparent) {
     val loader = LocalAppImageLoader.current
     // RoundTileSize is for 9 columns; fewer columns draw bigger tiles.
     val px = with(LocalDensity.current) { (RoundTileSize * 9 / columns).roundToPx() }
@@ -237,8 +251,8 @@ fun RoundAppContent(app: InstalledApp, square: Boolean = false, columns: Int = 9
     }
     val img = image
     if (img != null) {
-        Image(bitmap = img.bitmap, contentDescription = app.label, modifier = Modifier.fillMaxSize())
-    } else Box(Modifier.fillMaxSize().padding(6.dp), contentAlignment = Alignment.Center) {
+        Image(bitmap = img.bitmap, contentDescription = app.label, modifier = Modifier.fillMaxSize().background(if (img.solid) Color.Transparent else card))
+    } else Box(Modifier.fillMaxSize().background(card).padding(6.dp), contentAlignment = Alignment.Center) {
         Text(
             text = app.label,
             style = MaterialTheme.typography.labelSmall,
@@ -252,20 +266,23 @@ fun RoundAppContent(app: InstalledApp, square: Boolean = false, columns: Int = 9
 /** Rendered size of a round tile (9 columns on the 960 dp grid, with the focus zoom). */
 val RoundTileSize = 88.dp
 
-/** The app's TV banner or, when missing, its icon and name. */
+/**
+ * The app's TV banner or, when missing, its icon and name. [card]: the color behind what the image
+ * leaves open, for see-through tiles (under a solid image it would show through as well).
+ */
 @Composable
-fun AppTileContent(app: InstalledApp) {
+fun AppTileContent(app: InstalledApp, card: Color = Color.Transparent) {
     val image = rememberAppImage(app)
     if (image != null && image.isBanner) {
         Image(
             bitmap = image.bitmap,
             contentDescription = app.label,
             contentScale = ContentScale.Crop,
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier.fillMaxSize().background(if (image.solid) Color.Transparent else card),
         )
     } else {
         Column(
-            modifier = Modifier.fillMaxSize().padding(4.dp),
+            modifier = Modifier.fillMaxSize().background(card).padding(4.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterVertically),
         ) {

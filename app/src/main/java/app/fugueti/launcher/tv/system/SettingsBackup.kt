@@ -48,12 +48,20 @@ object SettingsBackup {
                     put(MediaStore.Downloads.DISPLAY_NAME, name)
                     put(MediaStore.Downloads.MIME_TYPE, "application/json")
                     put(MediaStore.Downloads.RELATIVE_PATH, "${Environment.DIRECTORY_DOWNLOADS}/$FOLDER")
+                    // Not listed until it is complete.
+                    put(MediaStore.Downloads.IS_PENDING, 1)
                 }
                 val resolver = context.contentResolver
                 val uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values) ?: return@runCatching null
-                resolver.openOutputStream(uri)?.use { it.write(bytes) } ?: return@runCatching null
+                try {
+                    checkNotNull(resolver.openOutputStream(uri)) { "cannot open $uri" }.use { it.write(bytes) }
+                    check(resolver.update(uri, ContentValues().apply { put(MediaStore.Downloads.IS_PENDING, 0) }, null, null) > 0) { "cannot publish $uri" }
+                } catch (e: Exception) {
+                    runCatching { resolver.delete(uri, null, null) }
+                    throw e
+                }
             } else {
-                File(legacyDir(context).apply { mkdirs() }, name).writeBytes(bytes)
+                writeWhole(File(legacyDir(context).apply { mkdirs() }, name), bytes)
             }
             name
         }.onFailure { Log.w(TAG, "save failed", it) }.getOrNull()
@@ -120,6 +128,17 @@ object SettingsBackup {
         runCatching {
             if (uri.scheme == "file") File(uri.path!!).delete() else context.contentResolver.delete(uri, null, null) > 0
         }.onFailure { Log.w(TAG, "delete failed", it) }.getOrDefault(false)
+    }
+
+    /** Writes [file] under another name first: a full disk leaves no cut backup in the list. */
+    internal fun writeWhole(file: File, bytes: ByteArray) {
+        val tmp = File(file.parentFile, ".${file.name}.tmp")
+        try {
+            tmp.writeBytes(bytes)
+            check(tmp.renameTo(file)) { "cannot create $file" }
+        } finally {
+            tmp.delete()
+        }
     }
 
     private fun legacyDir(context: Context) = File(context.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS), FOLDER)

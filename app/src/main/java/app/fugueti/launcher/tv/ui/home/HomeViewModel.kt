@@ -15,8 +15,11 @@ import app.fugueti.launcher.tv.data.TvRow
 import app.fugueti.launcher.tv.data.WindUnit
 import app.fugueti.launcher.tv.data.WallpaperBase
 import app.fugueti.launcher.tv.data.TopBarLayout
-import app.fugueti.launcher.tv.data.Weather
+import app.fugueti.launcher.tv.data.WeatherReading
 import app.fugueti.launcher.tv.data.WeatherRepository
+import app.fugueti.launcher.tv.data.fullAppOrder
+import app.fugueti.launcher.tv.data.fullRowOrder
+import app.fugueti.launcher.tv.data.mergeOrder
 import app.fugueti.launcher.tv.data.moveItem
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.delay
@@ -31,7 +34,6 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onEach
-import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.merge
 import app.fugueti.launcher.tv.data.Featured
 import app.fugueti.launcher.tv.data.FeaturedRepository
@@ -73,7 +75,7 @@ class HomeViewModel(
         .map { WeatherConfig(it.weatherEnabled, it.weatherCity, it.weatherImperial, it.weatherWindUnit) }
         .distinctUntilChanged()
         .flatMapLatest { config ->
-            if (!config.enabled) flowOf(null) else flow<Weather?> {
+            if (!config.enabled) flowOf(WeatherReading()) else flow {
                 while (true) {
                     // No network right after the TV turns on is common: retry sooner.
                     val (result, next) = weatherRepository.current(
@@ -88,7 +90,7 @@ class HomeViewModel(
             }
         }
         // Start from the cached reading (if any) so a recreated screen does not blink the weather.
-        .onStart { emit(app.lastHomeState?.weather) }
+        .onStart { emit(WeatherReading(app.lastHomeState?.weather, app.lastHomeState?.weatherPlaceNotFound == true)) }
 
     /**
      * Highlights from Continue watching, then the apps' own rows (one per app first): rebuilt when its first items change or on a new day
@@ -100,16 +102,17 @@ class HomeViewModel(
             prefs.settings.map { it.rowsEnabled && it.featuredEnabled }.distinctUntilChanged(),
             // Only rows the user left on in Suggestions, minus the items they cleared.
             combine(channels, prefs.settings) { ch, s -> FeaturedRepository.pick(ch.rows.filter { s.isRowVisible(it) }, s.featuredDismissed, s.featuredCount) }
-                .distinctUntilChanged { a, b -> a.map { it.packageName to it.title } == b.map { it.packageName to it.title } },
+                // Everything counts, not only the titles: the next episode changes just the link.
+                .distinctUntilChanged(),
             merge(flowOf(Unit), screenResumed),
         ) { on, programs, _ -> if (on) programs else emptyList() }
-            .mapLatest { programs -> if (programs.isEmpty()) emptyList() else app.featured.featured(programs) }
+            .flatMapLatest { app.featured.featured(it) }
             .distinctUntilChanged()
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     val uiState: StateFlow<HomeUiState> =
         combine(appRepository.apps, prefs.settings, moves, weather, channels) { apps, settings, (m, r), w, ch ->
-            buildHomeState(apps, settings, m, w, ch, r)
+            buildHomeState(apps, settings, m, w.weather, ch, r, w.placeNotFound)
         }
             .onEach { if (it.movingPackage == null && it.movingRow == null) app.lastHomeState = it }
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), app.lastHomeState ?: coldStartState())
@@ -129,14 +132,15 @@ class HomeViewModel(
     }
 
     fun moveBy(delta: Int) {
-        val current = move.value ?: return
+        val current = move.value?.takeIf { !it.saving } ?: return
         move.value = current.copy(order = moveItem(current.order, current.packageName, delta))
     }
 
     fun endMove(save: Boolean) {
-        val current = move.value ?: return
+        val current = move.value?.takeIf { !it.saving } ?: return
         if (save) viewModelScope.launch {
-            prefs.setOrder(current.order)
+            move.value = current.copy(saving = true)
+            prefs.setOrder(savedOrder(current.order))
             move.value = null
         } else {
             move.value = null
@@ -148,6 +152,13 @@ class HomeViewModel(
     private val folders get() = uiState.value.settings.folders
     private val gridOrder get() = uiState.value.apps.map { it.packageName }
 
+    /** [grid] (what is on screen) as the order to save: apps not on screen keep their place. */
+    private fun savedOrder(grid: List<String>, removed: Set<String> = emptySet()): List<String> =
+        uiState.value.let { mergeOrder(fullAppOrder(it.allApps, it.settings), grid, removed) }
+
+    private fun savedRowOrder(rows: List<String>): List<String> =
+        uiState.value.let { mergeOrder(fullRowOrder(it.allRows, it.settings), rows) }
+
     /** Puts [pkg] in a new folder named [name], after the last app of the grid; returns its id. */
     fun createFolder(pkg: String, name: String): String {
         val folder = AppFolder(System.currentTimeMillis().toString(36), name, listOf(pkg))
@@ -156,20 +167,20 @@ class HomeViewModel(
         val at = grid.indexOfLast { !it.isInput } + 1
         val order = grid.map { it.packageName }
         val withFolder = order.take(at) + folder.key + order.drop(at)
-        launch { prefs.setFolders(folders.map { it.copy(apps = it.apps - pkg) } + folder, withFolder) }
+        launch { prefs.setFolders(folders.map { it.copy(apps = it.apps - pkg) } + folder, savedOrder(withFolder, setOf(pkg))) }
         return folder.id
     }
 
     /** Moves [pkg] (from the grid or another folder) to the end of folder [id]. */
     fun addToFolder(pkg: String, id: String) = launch {
-        prefs.setFolders(folders.map { if (it.id == id) it.copy(apps = it.apps - pkg + pkg) else it.copy(apps = it.apps - pkg) }, gridOrder - pkg)
+        prefs.setFolders(folders.map { if (it.id == id) it.copy(apps = it.apps - pkg + pkg) else it.copy(apps = it.apps - pkg) }, savedOrder(gridOrder - pkg, setOf(pkg)))
     }
 
     /** Takes [pkg] out of its folder: it goes back to the grid right after the folder. */
     fun removeFromFolder(pkg: String) = launch {
         val folder = folders.firstOrNull { pkg in it.apps } ?: return@launch
         val order = gridOrder.flatMap { if (it == folder.key) listOf(it, pkg) else listOf(it) }
-        prefs.setFolders(folders.map { if (it.id == folder.id) it.copy(apps = it.apps - pkg) else it }, order)
+        prefs.setFolders(folders.map { if (it.id == folder.id) it.copy(apps = it.apps - pkg) else it }, savedOrder(order))
     }
 
     /** New order of folder [id]'s apps (from move mode); apps not shown keep their place at the end. */
@@ -184,9 +195,9 @@ class HomeViewModel(
     /** Removes the folder; its apps go back to the grid where the folder was. */
     fun deleteFolder(id: String) = launch {
         val folder = folders.firstOrNull { it.id == id } ?: return@launch
-        val shown = uiState.value.apps.firstOrNull { it.packageName == folder.key }?.folderApps.orEmpty().map { it.packageName }
-        val order = gridOrder.flatMap { if (it == folder.key) shown else listOf(it) }
-        prefs.setFolders(folders.filter { it.id != id }, order)
+        // Its hidden apps too: shown again, they come back here.
+        val order = gridOrder.flatMap { if (it == folder.key) folder.apps else listOf(it) }
+        prefs.setFolders(folders.filter { it.id != id }, savedOrder(order, setOf(folder.key)))
     }
 
     // --- Channel rows ---------------------------------------------------------------------
@@ -207,14 +218,15 @@ class HomeViewModel(
     }
 
     fun moveRowBy(delta: Int) {
-        val current = rowMove.value ?: return
+        val current = rowMove.value?.takeIf { !it.saving } ?: return
         rowMove.value = current.copy(order = moveItem(current.order, current.key, delta))
     }
 
     fun endRowMove(save: Boolean) {
-        val current = rowMove.value ?: return
+        val current = rowMove.value?.takeIf { !it.saving } ?: return
         if (save) viewModelScope.launch {
-            prefs.setRowOrder(current.order)
+            rowMove.value = current.copy(saving = true)
+            prefs.setRowOrder(savedRowOrder(current.order))
             rowMove.value = null
         } else {
             rowMove.value = null
@@ -239,11 +251,12 @@ class HomeViewModel(
     fun resetSuggestions() = launch { prefs.resetSuggestions() }
     fun setFeaturedEnabled(enabled: Boolean) = launch { prefs.setFeaturedEnabled(enabled) }
     fun setFeaturedCount(count: Int) = launch { prefs.setFeaturedCount(count) }
+    fun setFeaturedRight(right: Boolean) = launch { prefs.setFeaturedRight(right) }
     fun setSuggestionsFirst(first: Boolean) = launch { prefs.setSuggestionsFirst(first) }
     fun setCardTitles(on: Boolean) = launch { prefs.setCardTitles(on) }
     fun setInputTiles(on: Boolean) = launch { prefs.setInputTiles(on) }
     /** Saves the order from Fugueti > Suggestions > Rows > Order. */
-    fun setRowOrder(order: List<String>) = launch { prefs.setRowOrder(order) }
+    fun setRowOrder(order: List<String>) = launch { prefs.setRowOrder(savedRowOrder(order)) }
     fun setRowsShown(shown: Boolean) = launch { prefs.setRowsShown(shown) }
     /** Hides this series from the spotlight for 30 days (the X on the spotlight). */
     fun dismissFeatured(item: app.fugueti.launcher.tv.data.Featured) = launch { prefs.dismissFeatured(listOf(FeaturedRepository.seriesKey(item.program))) }
@@ -256,6 +269,7 @@ class HomeViewModel(
     fun setRightEdge(action: app.fugueti.launcher.tv.data.RightEdge) = launch { prefs.setRightEdge(action) }
     fun setAppIcon(pkg: String, choice: String?) = launch { prefs.setAppIcon(pkg, choice) }
     fun setIconPack(pkg: String?) = launch { prefs.setIconPack(pkg) }
+    fun setAppTransparency(value: app.fugueti.launcher.tv.data.AppTransparency) = launch { prefs.setAppTransparency(value) }
     fun setAppSize(size: app.fugueti.launcher.tv.data.AppSize) = launch { prefs.setAppSize(size) }
     fun setAppNames(names: app.fugueti.launcher.tv.data.AppNames) = launch { prefs.setAppNames(names) }
     fun setAppStyle(style: app.fugueti.launcher.tv.data.AppStyle) = launch { prefs.setAppStyle(style) }

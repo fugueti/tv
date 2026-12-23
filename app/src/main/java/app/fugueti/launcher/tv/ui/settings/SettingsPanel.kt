@@ -51,6 +51,7 @@ import androidx.compose.ui.input.key.type
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -123,6 +124,7 @@ import app.fugueti.launcher.tv.system.qrBitmap
 import app.fugueti.launcher.tv.ui.components.rememberAppImage
 import app.fugueti.launcher.tv.ui.home.HomeUiState
 import app.fugueti.launcher.tv.ui.home.HomeViewModel
+import app.fugueti.launcher.tv.ui.home.tryFocus
 
 sealed interface SettingsRoute {
     data object Main : SettingsRoute
@@ -254,7 +256,7 @@ fun SettingsPanel(
                 ) {
                     when (route) {
                         is SettingsRoute.AppIcon -> Unit
-                        SettingsRoute.Main -> mainItems(onNavigate)
+                        SettingsRoute.Main -> mainItems(onNavigate) { firstFocus.tryFocus() }
                         SettingsRoute.Apps -> appsItems(state, viewModel)
                         is SettingsRoute.FolderApps -> folderAppsItems(route.id, state, viewModel)
                         SettingsRoute.Wallpaper -> wallpaperItems(state, viewModel, system, onNavigate, onPickWallpaper)
@@ -347,8 +349,8 @@ private fun title(route: SettingsRoute): String = when (route) {
 
 // --- Screens -----------------------------------------------------------------------------------------
 
-private fun LazyListScope.mainItems(onNavigate: (SettingsRoute) -> Unit) {
-    item { DefaultHomeRow(onNavigate) }
+private fun LazyListScope.mainItems(onNavigate: (SettingsRoute) -> Unit, onDefaultHomeGone: () -> Unit) {
+    item { DefaultHomeRow(onNavigate, onDefaultHomeGone) }
     item { SettingRow(R.string.settings_top_bar, stringResource(R.string.settings_top_bar_desc), chevron = true) { onNavigate(SettingsRoute.TopBar) } }
     item { SettingRow(R.string.settings_weather, stringResource(R.string.settings_weather_desc), chevron = true) { onNavigate(SettingsRoute.Weather) } }
     item { SettingRow(R.string.settings_apps, stringResource(R.string.settings_apps_desc), chevron = true) { onNavigate(SettingsRoute.Apps) } }
@@ -492,6 +494,13 @@ private fun LazyListScope.appsItems(state: HomeUiState, viewModel: HomeViewModel
             AppSize.MEDIUM -> R.string.clock_size_medium
             AppSize.LARGE -> R.string.clock_size_large
         })) { viewModel.setAppSize(AppSize.entries[(size.ordinal + 1) % AppSize.entries.size]) }
+    }
+    item {
+        val level = state.settings.appTransparency
+        val all = app.fugueti.launcher.tv.data.AppTransparency.entries
+        SettingRow(R.string.app_transparency, if (level.alpha == 1f) stringResource(R.string.state_off) else stringResource(R.string.topbar_percent, 100 - (level.alpha * 100).roundToInt())) {
+            viewModel.setAppTransparency(all[(level.ordinal + 1) % all.size])
+        }
     }
     item {
         val names = state.settings.appNames
@@ -735,6 +744,12 @@ private fun LazyListScope.featuredItems(state: HomeUiState, viewModel: HomeViewM
         }
     }
     item {
+        val right = state.settings.featuredRight
+        SettingRow(R.string.featured_side, stringResource(if (right) R.string.side_right else R.string.side_left), enabled = on) {
+            viewModel.setFeaturedRight(!right)
+        }
+    }
+    item {
         // Brings back only what Dismiss hid (Reset to default would wipe everything).
         val context = androidx.compose.ui.platform.LocalContext.current
         val hidden = state.settings.featuredDismissed.size
@@ -946,7 +961,12 @@ private fun LazyListScope.weatherItems(state: HomeUiState, viewModel: HomeViewMo
         }
     }
     item {
-        SettingRow(R.string.weather_city, s.weatherCity.ifBlank { stringResource(R.string.weather_city_auto) }, chevron = true, enabled = on) {
+        val place = when {
+            s.weatherCity.isBlank() -> stringResource(R.string.weather_city_auto)
+            state.weatherPlaceNotFound -> stringResource(R.string.weather_city_not_found, s.weatherCity)
+            else -> s.weatherCity
+        }
+        SettingRow(R.string.weather_city, place, chevron = true, enabled = on) {
             onNavigate(SettingsRoute.City)
         }
     }
@@ -1143,7 +1163,7 @@ private const val DONATE_URL = "https://fugueti.app/#donate"
  * choose it; where the TV has none (Google TV), shows the fugueti.app/tv guide as a QR.
  */
 @Composable
-private fun DefaultHomeRow(onNavigate: (SettingsRoute) -> Unit) {
+private fun DefaultHomeRow(onNavigate: (SettingsRoute) -> Unit, onGone: () -> Unit) {
     val context = LocalContext.current
     var isDefault by remember { mutableStateOf(DefaultHome.isDefault(context)) }
     // Back from the dialog or Settings: re-check, the row hides once Fugueti is the default.
@@ -1155,6 +1175,14 @@ private fun DefaultHomeRow(onNavigate: (SettingsRoute) -> Unit) {
     val showGuide = { onNavigate(SettingsRoute.Qr(title, DefaultHome.GUIDE_URL, R.string.default_home_guide)) }
     val roleRequest = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
         isDefault = DefaultHome.isDefault(context)
+    }
+    // The row goes away with the focus on it: without this it lands on the home screen behind the panel.
+    val shownFirst = remember { !isDefault }
+    LaunchedEffect(isDefault) {
+        if (isDefault && shownFirst) {
+            withFrameNanos { }
+            onGone()
+        }
     }
     if (isDefault) return
     SettingRow(R.string.default_home_title, stringResource(R.string.default_home_desc)) {

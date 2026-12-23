@@ -30,13 +30,17 @@ data class Weather(
     val windDirection: Int = 0,
 )
 
+/** What the home screen shows; [placeNotFound]: the city typed in the settings does not exist. */
+data class WeatherReading(val weather: Weather? = null, val placeNotFound: Boolean = false)
+
 /**
  * Current weather from Open-Meteo (no API key; attribution required).
- * Location: the city or "lat, lon" entered by the user; otherwise an IP-based estimate (ipwho.is).
+ * Location: the city or "lat, lon" entered by the user, or an IP-based estimate (ipwho.is) when
+ * that is empty. An unknown city shows no weather: the IP's would pass for the weather there.
  */
 class WeatherRepository {
 
-    private data class Cached(val key: Triple<String, Boolean, WindUnit>, val at: Long, val weather: Weather)
+    private data class Cached(val key: Triple<String, Boolean, WindUnit>, val at: Long, val reading: WeatherReading)
 
     /** Last reading, process-wide: a recreated home Activity reuses it instead of fetching again. */
     @Volatile private var last: Cached? = null
@@ -49,20 +53,20 @@ class WeatherRepository {
      * The weather for these settings, from memory when it is younger than [maxAgeMs]; returns it
      * with how long until the next refresh is due (sooner after a failure).
      */
-    suspend fun current(city: String, imperial: Boolean, windUnit: WindUnit, maxAgeMs: Long, retryMs: Long): Pair<Weather?, Long> {
+    suspend fun current(city: String, imperial: Boolean, windUnit: WindUnit, maxAgeMs: Long, retryMs: Long): Pair<WeatherReading, Long> {
         val key = Triple(city, imperial, windUnit)
         val now = System.currentTimeMillis()
-        last?.takeIf { it.key == key && now - it.at in 0 until maxAgeMs }?.let { return it.weather to (maxAgeMs - (now - it.at)) }
+        last?.takeIf { it.key == key && now - it.at in 0 until maxAgeMs }?.let { return it.reading to (maxAgeMs - (now - it.at)) }
         val fresh = runCatching { fetch(city, imperial, windUnit) }.getOrNull()
         if (fresh != null) last = Cached(key, now, fresh)
         // Wi-Fi often is not up yet right after the TV wakes: keep the last reading (up to 3 h old)
         // on screen instead of blanking the weather until the retry.
-        val shown = fresh ?: last?.takeIf { it.key == key && now - it.at in 0 until STALE_MS }?.weather
-        return shown to (if (fresh == null) retryMs else maxAgeMs)
+        val shown = fresh ?: last?.takeIf { it.key == key && now - it.at in 0 until STALE_MS }?.reading
+        return (shown ?: WeatherReading()) to (if (fresh == null) retryMs else maxAgeMs)
     }
 
-    suspend fun fetch(city: String, imperial: Boolean, windUnit: WindUnit): Weather? = withContext(Dispatchers.IO) {
-        val place = resolvePlace(city) ?: return@withContext null
+    suspend fun fetch(city: String, imperial: Boolean, windUnit: WindUnit): WeatherReading? = withContext(Dispatchers.IO) {
+        val place = resolvePlace(city) ?: return@withContext if (city.isBlank()) null else WeatherReading(placeNotFound = true)
         val units = (if (imperial) "&temperature_unit=fahrenheit" else "") + "&wind_speed_unit=${windUnit.apiValue}"
         val json = JSONObject(
             get(
@@ -75,7 +79,7 @@ class WeatherRepository {
         val daily = json.optJSONObject("daily")
         val code = current.optInt("weather_code")
         val temperature = current.optDouble("temperature_2m").roundToInt()
-        Weather(
+        val weather = Weather(
             temperature = temperature,
             imperial = imperial,
             icon = iconFor(code, isDay = current.optInt("is_day", 1) == 1),
@@ -88,17 +92,16 @@ class WeatherRepository {
             windUnit = windUnit,
             windDirection = current.optDouble("wind_direction_10m", 0.0).roundToInt(),
         )
+        WeatherReading(weather)
     }
 
     private data class Place(val lat: Double, val lon: Double, val name: String)
 
     private fun resolvePlace(city: String): Place? {
         val manual = city.trim()
-        if (manual.isNotEmpty()) {
-            parseCoordinates(manual)?.let { (lat, lon) -> return Place(lat, lon, manual) }
-            geocode(manual)?.let { return it }
-        }
-        return ipPlace()
+        if (manual.isEmpty()) return ipPlace()
+        parseCoordinates(manual)?.let { (lat, lon) -> return Place(lat, lon, manual) }
+        return geocodeQueries(manual).firstNotNullOfOrNull(::geocode)
     }
 
     private fun geocode(name: String): Place? {
@@ -130,6 +133,10 @@ class WeatherRepository {
         }
     }
 }
+
+/** The service knows "São Paulo, SP" but not "São Paulo - SP" or "São Paulo/SP". */
+internal fun geocodeQueries(city: String): List<String> =
+    listOf(city, city.replace(Regex("""\s+[-–]\s+|\s*/\s*"""), ", ")).distinct()
 
 internal fun parseCoordinates(text: String): Pair<Double, Double>? {
     val parts = text.split(",").map { it.trim() }

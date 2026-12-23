@@ -91,6 +91,7 @@
     <string name="weather_city">Location</string>
     <string name="weather_city_auto">Automatic (approximate, by IP address)</string>
     <string name="weather_city_hint">City name or “lat, lon”. Empty = automatic</string>
+    <string name="weather_city_not_found">“%1$s” was not found</string>
     <string name="weather_attribution">Weather data by Open-Meteo.com</string>
     <string name="weather_clear">Clear</string>
     <string name="weather_partly_cloudy">Partly cloudy</string>
@@ -166,6 +167,7 @@
     <string name="reset_cancel">Cancel</string>
     <string name="reset_confirm">Reset everything</string>
     <string name="featured_resume">Resume</string>
+    <string name="featured_resume_on">Resume on %1$s</string>
     <string name="featured_dismiss">Dismiss</string>
     <string name="rows_first">Rows above apps</string>
     <string name="rows_first_desc">Rows first, apps below them</string>
@@ -173,6 +175,7 @@
     <string name="featured_show">Show spotlight</string>
     <string name="featured_show_desc">Movies and series from Continue watching, art refreshed daily</string>
     <string name="featured_count">Titles</string>
+    <string name="featured_side">Text side</string>
     <plurals name="featured_count_value">
         <item quantity="one">%d title</item>
         <item quantity="other">%d titles</item>
@@ -262,6 +265,7 @@
     <string name="icon_image_failed">Could not use this image</string>
     <string name="app_style_square">Square icons</string>
     <string name="app_size">App size</string>
+    <string name="app_transparency">App transparency</string>
     <string name="app_names">Labels</string>
     <string name="app_names_focus">On focus</string>
     <string name="app_names_always">Always</string>

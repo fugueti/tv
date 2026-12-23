@@ -10,6 +10,8 @@ import android.net.Uri
 import android.os.IBinder
 import android.os.Parcel
 import android.util.Log
+import app.fugueti.launcher.tv.data.maxDecodePixels
+import app.fugueti.launcher.tv.data.widthSample
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
@@ -188,8 +190,8 @@ object PluginWallpapers {
                     }
                     val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
                     open()?.use { BitmapFactory.decodeStream(it, null, bounds) }
-                    var sample = 1
-                    while (bounds.outWidth / (sample * 2) >= targetWidth) sample *= 2
+                    val lowRam = (context.applicationContext as app.fugueti.launcher.tv.FuguetiApp).lowRam
+                    val sample = widthSample(bounds.outWidth, bounds.outHeight, targetWidth, maxDecodePixels(lowRam))
                     open()?.use { BitmapFactory.decodeStream(it, null, BitmapFactory.Options().apply { inSampleSize = sample }) }
                         ?.let { fitWidth(it, targetWidth) }
                 }

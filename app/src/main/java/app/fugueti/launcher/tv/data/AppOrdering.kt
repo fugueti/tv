@@ -30,6 +30,31 @@ internal fun arrangeApps(
 }
 
 /**
+ * The order to save after the user rearranged what is on screen: [arranged] fills the places its
+ * items had in [saved], and everything else (hidden apps, inputs turned off, rows not published now)
+ * keeps its own place, so it comes back where it was. Items in [removed] leave the order.
+ */
+internal fun mergeOrder(saved: List<String>, arranged: List<String>, removed: Set<String> = emptySet()): List<String> {
+    val moved = arranged.toSet()
+    val next = arranged.distinct().iterator()
+    val out = mutableListOf<String>()
+    for (key in saved.distinct()) when {
+        key in moved -> if (next.hasNext()) out += next.next()
+        key !in removed -> out += key
+    }
+    next.forEach { out += it }
+    return out
+}
+
+/** [settings]' app order with every app in it, hidden ones too: the base for [mergeOrder]. */
+internal fun fullAppOrder(apps: List<InstalledApp>, settings: LauncherSettings): List<String> =
+    (settings.order + arrangeApps(apps, settings.copy(hidden = emptySet())).map { it.packageName }).distinct()
+
+/** The same for the suggestion rows, with the removed ones. */
+internal fun fullRowOrder(rows: List<TvRow>, settings: LauncherSettings): List<String> =
+    (settings.rowOrder + arrangeRows(rows, settings.copy(removedRows = emptySet())).map { it.key }).distinct()
+
+/**
  * Moves [item] by [delta] positions. If the target falls outside the list it does not move (the card stops at the edge).
  */
 internal fun <T> moveItem(list: List<T>, item: T, delta: Int): List<T> {

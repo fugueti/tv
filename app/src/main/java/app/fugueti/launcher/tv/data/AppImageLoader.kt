@@ -14,6 +14,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.ImageBitmap
 import app.fugueti.launcher.tv.system.IconPacks
+import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.core.graphics.drawable.toBitmap
 import kotlinx.coroutines.Dispatchers
@@ -22,7 +23,18 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
-data class AppImage(val bitmap: ImageBitmap, val isBanner: Boolean)
+data class AppImage(
+    val bitmap: ImageBitmap,
+    val isBanner: Boolean,
+    /** Covers its whole tile, so a see-through tile needs no card behind it. */
+    val solid: Boolean = isBanner && isSolid(bitmap),
+)
+
+/** Samples the middle of [image] (inside the circle of a round tile) for see-through pixels. */
+private fun isSolid(image: ImageBitmap): Boolean = runCatching {
+    val b = image.asAndroidBitmap()
+    (2..8).all { y -> (2..8).all { x -> android.graphics.Color.alpha(b.getPixel(b.width * x / 10, b.height * y / 10)) > 250 } }
+}.getOrDefault(false)
 
 /**
  * Loads the app's TV banner (or its icon when there is no banner) off the main thread, with a cache.
@@ -107,9 +119,12 @@ class AppImageLoader(context: Context, lowRam: Boolean = false) {
     suspend fun usePack(packageName: String?) {
         selected = packageName
         if (packageName != pack?.packageName) {
-            val loaded = packageName?.let { withContext(Dispatchers.IO) { loadedPack(it) } }
-            // The user may have picked another pack meanwhile.
-            if (selected == packageName) pack = loaded
+            // Not while forgetPack runs: the icons from before an update would replace the new ones.
+            forgetting.withLock {
+                val loaded = packageName?.let { withContext(Dispatchers.IO) { loadedPack(it) } }
+                // The user may have picked another pack meanwhile.
+                if (selected == packageName) pack = loaded
+            }
         }
         packReady.value = true
     }

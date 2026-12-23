@@ -1,14 +1,20 @@
 package app.fugueti.launcher.tv.data
 
+import android.app.ActivityManager
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
 import android.util.Log
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
-import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -34,7 +40,8 @@ data class Featured(
 )
 
 /**
- * Picks up to [COUNTS] max items from Continue watching once a day and caches their art locally:
+ * Up to [COUNTS] max items from Continue watching, with their art cached locally and looked up
+ * again once a day:
  * - Stremio links carry the IMDb id → exact art and details from Cinemeta (Stremio's public
  *   metadata service, no key);
  * - other apps → Cinemeta searched by title; without a match, the app's own poster.
@@ -42,105 +49,200 @@ data class Featured(
  * Images are stored at the screen width, so drawing them costs the same as a wallpaper.
  */
 class FeaturedRepository(context: Context) {
+    private val resolver = context.applicationContext.contentResolver
     private val dir = File(context.filesDir, "featured").apply { mkdirs() }
     private val index = File(dir, "featured.json")
     private val screenWidth = context.resources.displayMetrics.widthPixels
+    private val lowRam = context.getSystemService(ActivityManager::class.java).isLowRamDevice
     private val lock = Mutex()
 
-    /** Cached highlights when they are from today and still in Continue watching; refreshed otherwise. */
-    suspend fun featured(watchNext: List<TvProgram>): List<Featured> = lock.withLock {
-        withContext(Dispatchers.IO) {
-            val candidates = watchNext.take(COUNTS.max())
-            if (candidates.isEmpty()) return@withContext emptyList()
-            val cached = read()
-            val keys = candidates.map(::keyOf)
-            val fresh = cached?.takeIf { it.first == LocalDate.now().toString() }?.second
-            if (fresh != null && fresh.isNotEmpty() && fresh.map { it.key }.toSet() == keys.toSet()) return@withContext fresh
-            val built = candidates.mapNotNull { p -> runCatching { build(p) }.onFailure { Log.w(TAG, "featured ${p.title}", it) }.getOrNull() }
-            write(built)
-            // Files of items no longer featured.
-            val keep = built.flatMap { listOfNotNull(it.background?.name, it.logo?.name) }.toSet() + index.name
-            dir.listFiles()?.filter { it.name !in keep }?.forEach { it.delete() }
-            built
+    /**
+     * The highlights for [watchNext], in its order: first what is cached (if it covers them all),
+     * then with whatever was missing or old looked up. Link and episode always come from
+     * [watchNext]. An item whose lookup fails (no network yet, service down) keeps what it had, or
+     * shows the app's poster, and is tried again after a while.
+     */
+    fun featured(watchNext: List<TvProgram>): Flow<List<Featured>> = flow {
+        val programs = watchNext.take(COUNTS.max())
+        if (programs.isEmpty()) {
+            emit(emptyList())
+            return@flow
         }
-    }
+        var wait = RETRY_MS
+        var first = true
+        while (true) {
+            val saved = lock.withLock { read() }
+            val today = LocalDate.now().toString()
+            val entries = programs.map { p -> saved[keyOf(p)]?.takeIf { it.source == sourceOf(p) } }
+            if (first && entries.all { it != null }) emit(entries.mapIndexed { i, e -> e!!.featured(programs[i]) })
+            first = false
+            val built = lock.withLock {
+                programs.mapIndexed { i, p ->
+                    // The list changed or the screen is gone: the next lookup must not wait for this one.
+                    currentCoroutineContext().ensureActive()
+                    entries[i]?.takeIf { it.isCurrent(p, today) }?.copy(program = p) ?: build(p, entries[i], today)
+                }
+                    .also { if (it != saved.values.toList()) store(it) }
+            }
+            emit(built.map { it.featured() })
+            if (built.all { it.complete }) break
+            delay(wait)
+            wait = (wait * 2).coerceAtMost(RETRY_MAX_MS)
+        }
+    }.flowOn(Dispatchers.IO)
 
-    private fun build(p: TvProgram): Featured {
-        val key = keyOf(p)
-        val stremio = p.intentUri?.let { STREMIO.find(it) }
-        val meta: JSONObject? = when {
-            stremio != null -> cinemeta(stremio.groupValues[1], stremio.groupValues[2])
-            else -> search(cleanTitle(p.title))
-        }
-        val backgroundUrl = when {
-            meta?.optString("background").orEmpty().isNotBlank() -> meta!!.optString("background")
-            else -> p.imageUri
-        }
-        val background = backgroundUrl?.let { download(it, File(dir, "$key.jpg"), screenWidth, jpeg = true) }
-        val logo = meta?.optString("logo")?.takeIf { it.isNotBlank() }?.let { download(it, File(dir, "${key}_logo.png"), LOGO_W, jpeg = false) }
-        val episode = stremio?.groupValues?.getOrNull(3)?.let { EPISODE.find(Uri.decode(it)) }
-            ?.let { "S${it.groupValues[1]} E${it.groupValues[2]}" }
-        val info = listOfNotNull(
-            meta?.optString("releaseInfo")?.takeIf { it.isNotBlank() },
-            meta?.optString("imdbRating")?.takeIf { it.isNotBlank() }?.let { "★ $it" },
-            meta?.optJSONArray("genres")?.optString(0)?.takeIf { it.isNotBlank() },
-            episode,
-        ).joinToString(" · ")
-        return Featured(
+    /** One item as stored in the index. */
+    private data class Entry(
+        val key: String,
+        /** What its details belong to ([sourceOf]). */
+        val source: String,
+        /** When its details were looked up. */
+        val day: String,
+        /** False when something could not be fetched: worth another try. */
+        val complete: Boolean,
+        val title: String,
+        /** Year, rating and genre; the episode is added from the program's link. */
+        val facts: String,
+        val description: String,
+        val background: File?,
+        /** The app's image when the art is the app's own poster; null when it is from Cinemeta. */
+        val posterUri: String?,
+        val logo: File?,
+        val program: TvProgram,
+    ) {
+        fun isCurrent(p: TvProgram, today: String) = complete && day == today && (posterUri == null || posterUri == p.imageUri.orEmpty())
+
+        fun featured(p: TvProgram = program) = Featured(
             key = key,
-            title = meta?.optString("name")?.takeIf { it.isNotBlank() } ?: p.title,
-            info = info,
-            description = meta?.optString("description").orEmpty(),
+            title = title,
+            info = listOfNotNull(facts.takeIf { it.isNotEmpty() }, episodeOf(p)).joinToString(" · "),
+            description = description,
             background = background,
             logo = logo,
             program = p,
         )
     }
 
+    /** Looks [p] up; [old] is its entry until now, kept when the lookup cannot be done. */
+    private fun build(p: TvProgram, old: Entry?, today: String): Entry {
+        var complete = true
+        fun <T> attempt(block: () -> T?): T? = runCatching(block).onFailure { Log.w(TAG, "featured ${p.title}", it); complete = false }.getOrNull()
 
+        val key = keyOf(p)
+        // Already looked up today and only the app's poster changed (often with the episode).
+        if (old != null && old.complete && old.day == today) {
+            val poster = p.imageUri?.let { attempt { image(it, key, screenWidth, jpeg = true) } }
+            return old.copy(background = poster ?: old.background, posterUri = p.imageUri.orEmpty(), complete = complete, program = p)
+        }
+        val meta = attempt { STREMIO.find(p.intentUri.orEmpty())?.let { cinemeta(it.groupValues[1], it.groupValues[2]) } ?: search(p.title) }
+        // Not looked up, but known from before: only its own poster may need an update.
+        if (!complete && old != null && old.posterUri == null && old.background != null) return old.copy(program = p, day = today, complete = false)
+
+        val art = meta?.optString("background")?.takeIf { it.isNotBlank() }?.let { attempt { image(it, key, screenWidth, jpeg = true) } }
+            // Could not be downloaded now: the art from before beats the app's poster.
+            ?: old?.background?.takeIf { !complete && old.posterUri == null }
+        val poster = p.imageUri?.takeIf { art == null && it.isNotBlank() }
+        val background = art ?: poster?.let { attempt { image(it, key, screenWidth, jpeg = true) } } ?: old?.background
+        val logo = meta?.optString("logo")?.takeIf { it.isNotBlank() }?.let { attempt { image(it, "${key}_logo", LOGO_W, jpeg = false) } }
+            ?: old?.logo?.takeIf { !complete }
+        return Entry(
+            key = key,
+            source = sourceOf(p),
+            day = today,
+            complete = complete,
+            title = meta?.optString("name")?.takeIf { it.isNotBlank() } ?: p.title,
+            facts = listOfNotNull(
+                meta?.optString("releaseInfo")?.takeIf { it.isNotBlank() },
+                meta?.optString("imdbRating")?.takeIf { it.isNotBlank() }?.let { "★ $it" },
+                meta?.optJSONArray("genres")?.optString(0)?.takeIf { it.isNotBlank() },
+            ).joinToString(" · "),
+            description = meta?.optString("description").orEmpty(),
+            background = background,
+            posterUri = if (art == null) p.imageUri.orEmpty() else null,
+            logo = logo,
+            program = p,
+        )
+    }
+
+    /** Details of one title; null when Cinemeta does not know it. Throws when it cannot be reached. */
     private fun cinemeta(type: String, id: String): JSONObject? =
-        runCatching { JSONObject(get("$CINEMETA/meta/$type/$id.json")).optJSONObject("meta") }.getOrNull()
+        getBytes("$CINEMETA/meta/$type/$id.json")?.let { JSONObject(String(it)).optJSONObject("meta") }
 
-    /** First series or movie whose name matches the title (case-insensitive). */
+    /** First series or movie with this name (case-insensitive): the whole title, then without the episode. */
     private fun search(title: String): JSONObject? {
-        if (title.length < 2) return null
-        val q = URLEncoder.encode(title, "UTF-8").replace("+", "%20")
-        for (type in listOf("series", "movie")) {
-            val metas = runCatching { JSONObject(get("$CINEMETA/catalog/$type/top/search=$q.json")).optJSONArray("metas") }.getOrNull() ?: continue
-            for (i in 0 until minOf(metas.length(), 5)) {
-                val m = metas.optJSONObject(i) ?: continue
-                if (m.optString("name").equals(title, ignoreCase = true)) return cinemeta(type, m.optString("id")) ?: m
+        for (name in searchTitles(title)) {
+            val q = URLEncoder.encode(name, "UTF-8").replace("+", "%20")
+            for (type in listOf("series", "movie")) {
+                val metas = getBytes("$CINEMETA/catalog/$type/top/search=$q.json")?.let { JSONObject(String(it)).optJSONArray("metas") } ?: continue
+                for (i in 0 until minOf(metas.length(), 5)) {
+                    val m = metas.optJSONObject(i) ?: continue
+                    if (m.optString("name").equals(name, ignoreCase = true)) return cinemeta(type, m.optString("id")) ?: m
+                }
             }
         }
         return null
     }
 
-    /** Downloads and stores the image scaled down to [maxWidth]; null when it fails. */
-    private fun download(url: String, target: File, maxWidth: Int, jpeg: Boolean): File? {
+    /**
+     * Stores the picture at [uri] scaled down to [maxWidth]; the file is named after [name] and the
+     * address, so another picture is another file. Null when there is no such picture; throws when it
+     * cannot be fetched now.
+     */
+    private fun image(uri: String, name: String, maxWidth: Int, jpeg: Boolean): File? {
+        val target = File(dir, "${name}_${uri.hashCode().toUInt().toString(16)}" + if (jpeg) ".jpg" else ".png")
         if (target.exists()) return target
-        val bytes = runCatching { getBytes(url) }.getOrNull() ?: return null
-        val full = BitmapFactory.decodeByteArray(bytes, 0, bytes.size) ?: return null
+        val bytes = when (Uri.parse(uri).scheme?.lowercase()) {
+            "http", "https" -> getBytes(uri)
+            // Apps may hand out their posters through a provider or as a resource.
+            "content", "android.resource" ->
+                try {
+                    resolver.openInputStream(Uri.parse(uri))?.use { it.readBytes() }
+                } catch (e: SecurityException) {
+                    Log.w(TAG, "no access to $uri", e)
+                    null
+                }
+            else -> null
+        } ?: return null
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+        val options = BitmapFactory.Options().apply { inSampleSize = widthSample(bounds.outWidth, bounds.outHeight, maxWidth, maxDecodePixels(lowRam)) }
+        val full = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options) ?: return null
         val bitmap = if (full.width > maxWidth) {
-            Bitmap.createScaledBitmap(full, maxWidth, (full.height.toLong() * maxWidth / full.width).toInt(), true).also { full.recycle() }
+            Bitmap.createScaledBitmap(full, maxWidth, (full.height.toLong() * maxWidth / full.width).toInt().coerceAtLeast(1), true).also { full.recycle() }
         } else full
-        val tmp = File(target.parentFile, target.name + ".tmp")
-        tmp.outputStream().use { bitmap.compress(if (jpeg) Bitmap.CompressFormat.JPEG else Bitmap.CompressFormat.PNG, 88, it) }
-        bitmap.recycle()
-        return target.takeIf { tmp.renameTo(it) }
+        val tmp = File(dir, target.name + ".tmp")
+        try {
+            // compress() reports a full disk by returning false: a cut picture must not be kept.
+            val ok = tmp.outputStream().use { bitmap.compress(if (jpeg) Bitmap.CompressFormat.JPEG else Bitmap.CompressFormat.PNG, 88, it) }
+            check(ok && tmp.renameTo(target)) { "cannot write ${target.name}" }
+        } finally {
+            bitmap.recycle()
+            tmp.delete()
+        }
+        return target
     }
 
-    private fun read(): Pair<String, List<Featured>>? = runCatching {
-        val json = JSONObject(index.readText())
-        val items = json.getJSONArray("items")
-        json.getString("day") to (0 until items.length()).map { i ->
+    /** Stored entries by key. Those from older versions have no source, so they are looked up again. */
+    private fun read(): Map<String, Entry> = runCatching {
+        val items = JSONObject(index.readText()).getJSONArray("items")
+        fun file(name: String) = name.takeIf { it.isNotBlank() }?.let { File(dir, it) }?.takeIf { it.exists() }
+        (0 until items.length()).map { i ->
             val o = items.getJSONObject(i)
-            Featured(
+            val background = file(o.optString("background"))
+            val logo = file(o.optString("logo"))
+            Entry(
                 key = o.getString("key"),
+                source = o.optString("source"),
+                day = o.optString("day"),
+                // A file that went missing is fetched again.
+                complete = o.optBoolean("complete") && (background != null || o.optString("background").isBlank()) && (logo != null || o.optString("logo").isBlank()),
                 title = o.getString("title"),
-                info = o.optString("info"),
+                facts = o.optString("facts"),
                 description = o.optString("description"),
-                background = o.optString("background").takeIf { it.isNotBlank() }?.let { File(dir, it) }?.takeIf { it.exists() },
-                logo = o.optString("logo").takeIf { it.isNotBlank() }?.let { File(dir, it) }?.takeIf { it.exists() },
+                background = background,
+                posterUri = if (o.has("posterUri")) o.getString("posterUri") else null,
+                logo = logo,
                 program = TvProgram(
                     id = o.optLong("programId"),
                     title = o.optString("programTitle"),
@@ -150,25 +252,29 @@ class FeaturedRepository(context: Context) {
                     packageName = o.optString("packageName"),
                 ),
             )
-        }
-    }.getOrNull()
+        }.associateBy { it.key }
+    }.getOrDefault(emptyMap())
 
-    private fun write(items: List<Featured>) {
+    private fun store(items: List<Entry>) {
         val array = JSONArray()
-        items.forEach { f ->
+        items.forEach { e ->
             array.put(JSONObject().apply {
-                put("key", f.key); put("title", f.title); put("info", f.info); put("description", f.description)
-                put("background", f.background?.name.orEmpty()); put("logo", f.logo?.name.orEmpty())
-                put("programId", f.program.id); put("programTitle", f.program.title); put("imageUri", f.program.imageUri.orEmpty())
-                put("aspect", f.program.aspectRatio.toDouble()); put("intentUri", f.program.intentUri.orEmpty()); put("packageName", f.program.packageName)
+                put("key", e.key); put("source", e.source); put("day", e.day); put("complete", e.complete)
+                put("title", e.title); put("facts", e.facts); put("description", e.description)
+                put("background", e.background?.name.orEmpty()); put("logo", e.logo?.name.orEmpty())
+                e.posterUri?.let { put("posterUri", it) }
+                put("programId", e.program.id); put("programTitle", e.program.title); put("imageUri", e.program.imageUri.orEmpty())
+                put("aspect", e.program.aspectRatio.toDouble()); put("intentUri", e.program.intentUri.orEmpty()); put("packageName", e.program.packageName)
             })
         }
-        runCatching { index.writeText(JSONObject().put("day", LocalDate.now().toString()).put("items", array).toString()) }
+        runCatching { index.writeText(JSONObject().put("items", array).toString()) }
+        // Files of items no longer featured.
+        val keep = items.flatMap { listOfNotNull(it.background?.name, it.logo?.name) }.toSet() + index.name
+        dir.listFiles()?.filter { it.name !in keep }?.forEach { it.delete() }
     }
 
-    private fun get(url: String): String = String(getBytes(url))
-
-    private fun getBytes(url: String): ByteArray {
+    /** The content at [url]; null when the server says it does not have it. Throws when it cannot be fetched now. */
+    private fun getBytes(url: String): ByteArray? {
         var current = url
         repeat(4) {
             val c = URL(current).openConnection() as HttpURLConnection
@@ -182,6 +288,8 @@ class FeaturedRepository(context: Context) {
                 if (code in 300..399) {
                     current = URL(URL(current), c.getHeaderField("Location") ?: error("redirect")).toString(); return@repeat
                 }
+                // Gone or never there: asking again will not help (unlike a timeout or "too many requests").
+                if (code in 400..499 && code != 408 && code != 429) return null
                 if (code != 200) error("HTTP $code for $current")
                 return c.inputStream.use { it.readBytes() }
             } finally {
@@ -206,7 +314,7 @@ class FeaturedRepository(context: Context) {
         fun pick(rows: List<TvRow>, dismissed: Set<String> = emptySet(), max: Int = COUNTS.first()): List<TvProgram> {
             // App rows only when they are the app's own "continue watching": other rows are often
             // promos (Netflix sign-up, TCL Channel news), and the highlight carries no ads.
-            val ordered = rows.filter { it.key == ChannelRepository.WATCH_NEXT_KEY || RESUME.containsMatchIn(it.title) }
+            val ordered = rows.filter { it.key == ChannelRepository.WATCH_NEXT_KEY || isResumeRow(it.title) }
                 .sortedBy { if (it.key == ChannelRepository.WATCH_NEXT_KEY) 0 else 1 }
                 .flatMap { it.programs }
                 .filterNot { isYoutube(it) || seriesKey(it) in dismissed }
@@ -232,13 +340,52 @@ class FeaturedRepository(context: Context) {
         /** "Tulsa King - Go West, Old Man" → "Tulsa King" (apps append the episode name). */
         internal fun cleanTitle(title: String) = title.substringBefore(" - ").substringBefore(" – ").substringBefore(": ").trim()
 
+        /** Names to look [title] up by, best first: "Dune: Part Two" is a film, "Tulsa King - Go West" an episode. */
+        internal fun searchTitles(title: String): List<String> =
+            listOf(title.trim(), title.substringBefore(" - ").substringBefore(" – ").trim(), cleanTitle(title)).distinct().filter { it.length >= 2 }
+
+        /** What an item's details belong to: the IMDb id in a Stremio link, otherwise the title. */
+        internal fun sourceOf(p: TvProgram): String = STREMIO.find(p.intentUri.orEmpty())?.groupValues?.get(2) ?: p.title
+
+        /** "S3 E6" from a Stremio link. */
+        internal fun episodeOf(p: TvProgram): String? =
+            STREMIO.find(p.intentUri.orEmpty())?.groupValues?.get(3)
+                ?.let { EPISODE.find(it.replace("%3A", ":", ignoreCase = true)) }
+                ?.let { "S${it.groupValues[1]} E${it.groupValues[2]}" }
+
+        /** Whether a row is the app's own "continue watching" ("Stremio: Continue Watching"), not e.g. "Movies to watch". */
+        internal fun isResumeRow(title: String) = RESUME.any { it.containsMatchIn(title) }
+
         private const val TAG = "Featured"
+        private const val RETRY_MS = 60_000L
+        private const val RETRY_MAX_MS = 30 * 60_000L
         private const val LOGO_W = 720
         private const val CINEMETA = "https://v3-cinemeta.strem.io"
         /** stremio:///detail/series/tt16358384/tt16358384%3A3%3A6 */
         private val STREMIO = Regex("""stremio:///detail/(series|movie)/(tt\d+)(?:/([^?]+))?""")
         private val YOUTUBE = Regex("""youtube\.com/watch\?v=([\w-]{6,})""")
-        private val RESUME = Regex("""continu|watching|resume|keep watching|assist|seguir|reprendre|weiter|riprendi""", RegexOption.IGNORE_CASE)
+        /** Phrases in the languages the apps' rows usually come in; whole words only. */
+        private val RESUME = listOf(
+            // en
+            """(continue|keep|resume|currently|still) (watching|playing)""", """(continue|pick up|resume) where""",
+            // pt, es
+            """(contin\p{L}*|segu\p{L}*|sigue|siga) (a )?(assistindo|assistir|vendo|viendo|ver)""", """contin\p{L}* (de|desde)? ?(d?onde)""",
+            // fr, it
+            """(continue[rz]?|poursui\p{L}*) (à regarder|la lecture|le visionnage)""", """continua (a guardare|la visione|da dove)""",
+            // de
+            """weiter ?(an)?(schauen|sehen|gucken|ansehen)""",
+            // On their own these already mean it.
+            """(resume|retomar|reprendre|reprenez|riprendi|fortsetzen)""",
+        ).map { Regex("""(?<!\p{L})$it(?!\p{L})""", RegexOption.IGNORE_CASE) } +
+            // A row called just "Continue", with or without the app's name before it.
+            Regex("""(^|: )(continue|continuar|continuer|continua|continúa)$""", RegexOption.IGNORE_CASE)
         private val EPISODE = Regex(""":(\d+):(\d+)$""")
     }
+}
+
+/** inSampleSize for a [w] × [h] picture to be stored [maxWidth] wide, never decoding above [maxPixels]. */
+internal fun widthSample(w: Int, h: Int, maxWidth: Int, maxPixels: Int): Int {
+    var sample = 1
+    while (w / (sample * 2) >= maxWidth || w.toLong() * h / (sample.toLong() * sample) > maxPixels) sample *= 2
+    return sample
 }

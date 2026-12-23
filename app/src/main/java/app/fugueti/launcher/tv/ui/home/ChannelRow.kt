@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -67,6 +68,24 @@ private fun Modifier.bleedHorizontally(amount: Dp): Modifier = layout { measurab
 }
 private val CardShape = RoundedCornerShape(6.dp)
 
+/** A row's list and its cards' requesters, kept by the home screen so ◀/▶ can go from one row to another. */
+class RowFocus {
+    val list = LazyListState()
+    val first = FocusRequester()
+    val cards = mutableMapOf<Long, FocusRequester>()
+
+    /** The requester of [row]'s first or [last] card, once it is on screen: until then null, and the row scrolls to it. */
+    fun edge(row: TvRow, last: Boolean): FocusRequester? {
+        val at = if (last) row.programs.lastIndex else 0
+        if (at < 0) return null
+        if (list.layoutInfo.visibleItemsInfo.none { it.index == at }) {
+            list.requestScrollToItem(at)
+            return null
+        }
+        return if (at == 0) first else cards[row.programs[at].id]
+    }
+}
+
 /**
  * Channel row (or "Continue watching"). In move-row mode, ▲/▼ move the whole row up/down, OK
  * saves on key-up and Back cancels (through the BackHandler in HomeScreen).
@@ -85,21 +104,24 @@ fun ChannelRow(
     onDropRow: () -> Unit,
     /** Title of the focused card under the row (Fugueti > Suggestions > Rows > Card titles). */
     showTitle: Boolean = true,
-    /** ◀ on the first card opens Move / Hide beside the row (like Sony's home). */
+    /** Holding ◀ on the first card opens Move / Hide beside the row (like Sony's home, but not on a simple press). */
     onStartMove: () -> Unit = {},
     onHideRow: () -> Unit = {},
     /** Adds Hide to each card's menu (Continue watching): the card goes away and focus moves to its neighbor. */
     onHideProgram: ((TvProgram) -> Unit)? = null,
-    /** The first card's requester, when the home screen needs to focus it (Right edge shortcut). */
-    firstCardFocus: FocusRequester? = null,
+    rowFocus: RowFocus,
+    /** ◀ pressed (not held) on the first card, and ▶ pressed on the last one. */
+    onBefore: () -> Unit = {},
+    onAfter: () -> Unit = {},
+    titleModifier: Modifier = Modifier,
+    rowScroll: RowScroll,
 ) {
-    val ownFirst = remember { FocusRequester() }
-    val firstCard = firstCardFocus ?: ownFirst
-    val listState = androidx.compose.foundation.lazy.rememberLazyListState()
+    val firstCard = rowFocus.first
+    val listState = rowFocus.list
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     val focusManager = androidx.compose.ui.platform.LocalFocusManager.current
     // Each card's requester, so focus can land on the neighbor of a hidden card.
-    val cardFocus = remember { mutableMapOf<Long, FocusRequester>() }
+    val cardFocus = rowFocus.cards
     var refocusAt by remember { mutableStateOf<Int?>(null) }
     LaunchedEffect(row.programs) {
         val at = refocusAt ?: return@LaunchedEffect
@@ -121,8 +143,9 @@ fun ChannelRow(
     var rowFocused by remember { mutableStateOf(false) }
     LaunchedEffect(rowFocused, showTitle) { if (rowFocused && showTitle) bringIntoView.bringIntoView() }
 
-    Column(Modifier.bringIntoViewRequester(bringIntoView).onFocusChanged { rowFocused = it.hasFocus }, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    Column(Modifier.bringsRow(rowScroll, index).bringIntoViewRequester(bringIntoView).onFocusChanged { rowFocused = it.hasFocus }, verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Text(
+            modifier = titleModifier,
             text = row.title,
             fontSize = 15.sp,
             color = if (moving) MaterialTheme.colorScheme.primary else Color.White.copy(alpha = 0.72f),
@@ -134,9 +157,12 @@ fun ChannelRow(
         androidx.compose.foundation.layout.Row(verticalAlignment = Alignment.CenterVertically) {
         if (edgeOpen) RowEdgeActions(
             moveFocus = moveButton,
-            onMove = { edgeOpen = false; onStartMove() },
-            onHide = { edgeOpen = false; onHideRow() },
-            onClose = { edgeOpen = false; runCatching { firstCard.requestFocus() } },
+            onMove = { firstCard.tryFocus(); edgeOpen = false; onStartMove() },
+            // From the first card, focus then steps to the neighboring row.
+            onHide = { firstCard.tryFocus(); edgeOpen = false; onHideRow() },
+            onClose = { firstCard.tryFocus(); edgeOpen = false },
+            // Up or Down left the buttons: focus is already where it should be.
+            onLeave = { edgeOpen = false },
         )
         LazyRow(
             state = listState,
@@ -185,6 +211,8 @@ fun ChannelRow(
                     showTitle = showTitle,
                     focusRequester = if (i == 0) firstCard else cardFocus.getOrPut(program.id) { FocusRequester() },
                     onLeftEdge = if (i == 0) ({ edgeOpen = true }) else null,
+                    onBefore = onBefore,
+                    onAfter = if (i == row.programs.lastIndex) onAfter else null,
                 )
             }
         }
@@ -205,7 +233,12 @@ private fun ProgramCard(
     onDropRow: () -> Unit,
     showTitle: Boolean,
     focusRequester: FocusRequester?,
+    /** First card only: ◀ held. */
     onLeftEdge: (() -> Unit)?,
+    /** First card only: ◀ pressed and released. */
+    onBefore: () -> Unit,
+    /** Last card only: ▶. */
+    onAfter: (() -> Unit)?,
 ) {
     val focus = focusRequester ?: remember { FocusRequester() }
     val rtl = androidx.compose.ui.platform.LocalLayoutDirection.current == androidx.compose.ui.unit.LayoutDirection.Rtl
@@ -213,6 +246,8 @@ private fun ProgramCard(
     val width = (CardHeight * program.aspectRatio).coerceIn(72.dp, 240.dp)
     // Plain holder (not state): written on every layout pass while scrolling, read only when the menu opens.
     val coords = remember { arrayOfNulls<LayoutCoordinates>(1) }
+    // Plain holder too: ◀ went down on this card and is still held.
+    val startPressed = remember { booleanArrayOf(false) }
     // The title shows only when there is no poster (missing or failed). While it loads the card is
     // blank: a successful load then changes no state, so the first pass over a row (dozens of
     // posters arriving) causes no recomposition. The card's own color is the background.
@@ -249,13 +284,25 @@ private fun ProgramCard(
                 .height(CardHeight)
                 .focusRequester(focus)
                 .onGloballyPositioned { coords[0] = it }
-                .onFocusChanged { focused = it.isFocused }
+                .onFocusChanged { focused = it.isFocused; if (!it.isFocused) startPressed[0] = false }
                 .onPreviewKeyEvent { event ->
                     if (!rowMoving) {
                         val start = if (rtl) Key.DirectionRight else Key.DirectionLeft
-                        if (onLeftEdge != null && event.key == start && event.type == KeyEventType.KeyDown &&
-                            event.nativeKeyEvent.repeatCount == 0) { onLeftEdge(); return@onPreviewKeyEvent true }
-                        return@onPreviewKeyEvent false
+                        val end = if (rtl) Key.DirectionLeft else Key.DirectionRight
+                        // Always consumed: focus search would jump to whatever is above. Held ▶ stops at the row's end.
+                        if (onAfter != null && event.key == end) {
+                            if (event.type == KeyEventType.KeyDown && event.nativeKeyEvent.repeatCount == 0) onAfter()
+                            return@onPreviewKeyEvent true
+                        }
+                        if (onLeftEdge == null || event.key != start) return@onPreviewKeyEvent false
+                        // On release, so holding can open Move / Hide instead.
+                        if (event.type != KeyEventType.KeyDown) {
+                            if (startPressed[0]) { startPressed[0] = false; onBefore() }
+                        }
+                        // Held since it was pressed on this card: ◀ held to run back along the row only stops here.
+                        else if (event.nativeKeyEvent.repeatCount == 0) startPressed[0] = true
+                        else if (startPressed[0]) { startPressed[0] = false; onLeftEdge() }
+                        return@onPreviewKeyEvent true
                     }
                     val down = event.type == KeyEventType.KeyDown
                     when (event.key) {
@@ -306,7 +353,7 @@ private fun ProgramCard(
 
 /** Hide (−) and Move (▲▼) left of the row; the focused one shows its label. Right or Back closes. */
 @Composable
-private fun RowEdgeActions(moveFocus: FocusRequester, onMove: () -> Unit, onHide: () -> Unit, onClose: () -> Unit) {
+private fun RowEdgeActions(moveFocus: FocusRequester, onMove: () -> Unit, onHide: () -> Unit, onClose: () -> Unit, onLeave: () -> Unit) {
     val rtl = androidx.compose.ui.platform.LocalLayoutDirection.current == androidx.compose.ui.unit.LayoutDirection.Rtl
     val end = if (rtl) Key.DirectionLeft else Key.DirectionRight
     var hasFocus by remember { mutableStateOf(false) }
@@ -314,7 +361,7 @@ private fun RowEdgeActions(moveFocus: FocusRequester, onMove: () -> Unit, onHide
     androidx.compose.foundation.layout.Row(
         Modifier
             .padding(end = 24.dp)
-            .onFocusChanged { f -> if (hasFocus && !f.hasFocus) onClose(); hasFocus = f.hasFocus }
+            .onFocusChanged { f -> if (hasFocus && !f.hasFocus) onLeave(); hasFocus = f.hasFocus }
             // Its own group: onFocusChanged then sees both buttons, so ◀ Move → Hide does not read as leaving.
             .focusGroup(),
         horizontalArrangement = Arrangement.spacedBy(20.dp),
@@ -347,7 +394,8 @@ private fun EdgeButton(
                     .onPreviewKeyEvent { e ->
                         when {
                             e.key == endKey && last -> { if (e.type == KeyEventType.KeyDown) onClose(); true }
-                            e.key == startKey -> { if (e.type == KeyEventType.KeyDown) onStart(); true }
+                            // Not the repeats of the ◀ still held that opened the buttons: they would skip Move.
+                            e.key == startKey -> { if (e.type == KeyEventType.KeyDown && e.nativeKeyEvent.repeatCount == 0) onStart(); true }
                             e.key == Key.Back -> { if (e.type == KeyEventType.KeyUp) onClose(); true }
                             else -> false
                         }

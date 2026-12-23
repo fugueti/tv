@@ -177,7 +177,7 @@ fun AppMenu(
                 }
                 // Beside the card, the arrow points at the card's middle (not at the menu's top).
                 val arrowTop = with(density) {
-                    ((anchor.center.y - y) / px).dp.minus(ArrowSize).coerceIn(10.dp, (menuHeight / px).dp - ArrowSize * 2 - 10.dp)
+                    ((anchor.center.y - y) / px).dp.minus(ArrowSize).coerceAtMost((menuHeight / px).dp - ArrowSize * 2 - 10.dp).coerceAtLeast(10.dp)
                 }
                 Row(Modifier.offset { IntOffset(x.roundToInt(), y.roundToInt()) }) {
                     if (placement == Placement.Right) Box(Modifier.padding(top = arrowTop).size(ArrowSize, ArrowSize * 2).menuSurface(ArrowLeft))
