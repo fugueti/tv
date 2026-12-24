@@ -140,7 +140,7 @@ fun FolderRow(
             Column(verticalArrangement = Arrangement.spacedBy(rowGap)) {
             // null: the "+" tile's cell.
             val cells: List<InstalledApp?> = folder.folderApps.orEmpty() + if (addTile != null) listOf(null) else emptyList()
-            while (cellFocus.size < cells.size) cellFocus += FocusRequester()
+            cellFocus.growTo(cells.size)
             cells.chunked(columns).forEachIndexed { r, line ->
                 Row(horizontalArrangement = Arrangement.spacedBy(gap)) {
                     line.forEachIndexed { c, app ->
@@ -218,4 +218,8 @@ fun FolderNameDialog(initial: String, onSave: (String) -> Unit, onDismiss: () ->
         runCatching { field.requestFocus() }
         keyboard?.show()
     }
+}
+
+private fun MutableList<FocusRequester>.growTo(count: Int) {
+    while (size < count) add(FocusRequester())
 }

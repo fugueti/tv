@@ -35,4 +35,12 @@ class HomeStateTest {
         val state = buildHomeState(listOf(youtube), LauncherSettings(weatherEnabled = false), null, weather)
         assertNull(state.weather)
     }
+
+    @Test
+    fun `a new folder takes the first free number`() {
+        val name = { n: Int -> "Folder $n" }
+        assertEquals("Folder 1", freeFolderName(emptyList(), name))
+        assertEquals("Folder 1", freeFolderName(listOf("Folder 2"), name))
+        assertEquals("Folder 3", freeFolderName(listOf("Folder 1", "Movies", "Folder 2"), name))
+    }
 }

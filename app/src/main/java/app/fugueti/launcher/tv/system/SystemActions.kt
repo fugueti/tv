@@ -166,7 +166,7 @@ class SystemActions(private val context: Context) {
 
     /** @return false when the TV has no browser (the UI then shows a QR code). */
     /** Installed Projectivy wallpaper plugins, for the Wallpaper menu. */
-    fun wallpaperPlugins(): List<PluginWallpapers.Provider> = PluginWallpapers.providers(context)
+    suspend fun wallpaperPlugins(): List<PluginWallpapers.Provider> = PluginWallpapers.providers(context)
 
     fun openUrl(url: String): Boolean = startFirstResolvable(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
 
@@ -199,7 +199,7 @@ class SystemActions(private val context: Context) {
         return try {
             context.startService(intent) != null
         } catch (e: Exception) {
-            Log.w(TAG, "Serviço ${intent.component} falhou", e)
+            Log.w(TAG, "service ${intent.component} failed", e)
             false
         }
     }

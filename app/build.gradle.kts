@@ -6,12 +6,15 @@ plugins {
 }
 
 // Fugueti TV: home screen for Android TV / Google TV.
-// Release signing reads keystore.properties at the repository root (storeFile, storePassword,
-// keyAlias, keyPassword; the same key as Fugueti). Without it the release is signed with the debug key.
-val keystoreFile: File = rootProject.file("keystore.properties")
-val releaseKeystore = Properties().apply {
-    if (keystoreFile.isFile) keystoreFile.inputStream().use(::load)
+// Release signing reads these files at the repository root (storeFile, storePassword, keyAlias,
+// keyPassword), one key per store: Google Play rejects a bundle signed with the GitHub key, and TVs
+// reject an update signed with another key. Without its file a release build stops; add
+// -PdebugSigning to sign it with the debug key (e.g. to measure performance on an emulator).
+val keystoreFiles = mapOf("github" to "keystore.properties", "play" to "keystore-play.properties")
+val keystores = keystoreFiles.mapValues { (_, name) ->
+    Properties().apply { rootProject.file(name).takeIf { it.isFile }?.inputStream()?.use(::load) }
 }
+val debugSigning = providers.gradleProperty("debugSigning").isPresent
 
 android {
     namespace = "app.fugueti.launcher.tv"
@@ -24,24 +27,25 @@ android {
         minSdk = 24
         targetSdk = 36
         // versionCode = major * 1_000_000 + minor * 10_000 + patch * 100 (same scheme as Fugueti)
-        versionCode = 1_000_700
-        versionName = "1.0.7"
+        versionCode = 1_000_800
+        versionName = "1.0.8"
     }
 
     signingConfigs {
-        if (releaseKeystore.isNotEmpty()) {
-            create("release") {
-                storeFile = rootProject.file(releaseKeystore.getProperty("storeFile"))
-                storePassword = releaseKeystore.getProperty("storePassword")
-                keyAlias = releaseKeystore.getProperty("keyAlias")
-                keyPassword = releaseKeystore.getProperty("keyPassword")
+        keystores.filterValues { it.isNotEmpty() }.forEach { (store, keystore) ->
+            create(store) {
+                storeFile = rootProject.file(keystore.getProperty("storeFile"))
+                storePassword = keystore.getProperty("storePassword")
+                keyAlias = keystore.getProperty("keyAlias")
+                keyPassword = keystore.getProperty("keyPassword")
             }
         }
     }
 
     buildTypes {
         release {
-            signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
+            // From each flavor (below).
+            signingConfig = null
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
@@ -57,6 +61,7 @@ android {
     productFlavors {
         create("github") {
             dimension = "store"
+            signingConfig = signingConfigs.findByName("github") ?: signingConfigs.getByName("debug")
             buildConfigField("boolean", "PLAY_STORE", "false")
         }
         // Google Play: the Android TV form factor of the Fugueti Launcher listing (same package as
@@ -66,8 +71,9 @@ android {
         create("play") {
             dimension = "store"
             applicationId = "app.fugueti.launcher.play"
-            versionName = "1.0.7"
-            versionCode = 1_000_700
+            signingConfig = signingConfigs.findByName("play") ?: signingConfigs.getByName("debug")
+            versionName = "1.0.8"
+            versionCode = 1_000_800
             buildConfigField("boolean", "PLAY_STORE", "true")
         }
     }
@@ -90,6 +96,16 @@ android {
 }
 
 androidComponents {
+    onVariants(selector().withBuildType("release")) { variant ->
+        val store = variant.flavorName.orEmpty()
+        if (debugSigning || keystores.getValue(store).isNotEmpty()) return@onVariants
+        val message = "${keystoreFiles[store]} is missing: this $store release would be signed with the debug key " +
+            "(-PdebugSigning to do that on purpose)."
+        val name = variant.name.replaceFirstChar { it.uppercase() }
+        tasks.matching { it.name == "package$name" || it.name == "sign${name}Bundle" }.configureEach {
+            doFirst { throw GradleException(message) }
+        }
+    }
     onVariants { variant ->
         variant.outputs.forEach { output ->
             if (output is com.android.build.api.variant.impl.VariantOutputImpl) {
@@ -120,5 +136,7 @@ dependencies {
     debugImplementation(libs.androidx.compose.ui.tooling)
 
     testImplementation(libs.junit)
+    // android.jar only has stubs of org.json.
+    testImplementation(libs.org.json)
     testImplementation(libs.kotlinx.coroutines.test)
 }

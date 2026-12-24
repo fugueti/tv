@@ -61,9 +61,22 @@ class ChannelRepository(context: Context, private val watchNextTitle: String, pr
         merge(refresh, providerChanges().debounce(2_000))
             .onStart { emit(Unit) }
             .conflate()
-            .map { if (hasPermission()) runCatching { query() }.getOrElse { Log.w(TAG, "Falha lendo canais", it); emptyList() } else emptyList() }
+            .map { read() }
             .distinctUntilChanged()
             .flowOn(Dispatchers.IO)
+
+    /** The rows of the last read that worked: a failed one must not empty the home screen. */
+    @Volatile private var lastRows: List<TvRow>? = null
+
+    /** No read has worked yet in this process: the first one may take a while (slow on Sony). */
+    val neverRead: Boolean get() = lastRows == null
+
+    private fun read(): List<TvRow> {
+        if (!hasPermission()) return emptyList()
+        return runCatching { query() }
+            .onSuccess { lastRows = it }
+            .getOrElse { Log.w(TAG, "channels not read", it); lastRows.orEmpty() }
+    }
 
     private fun providerChanges(): Flow<Unit> = callbackFlow {
         val observer = object : ContentObserver(Handler(Looper.getMainLooper())) {

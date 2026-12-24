@@ -26,6 +26,16 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      # The updater looks for FuguetiTV-<tag>.release.apk: with another version in the build, every
+      # installed Fugueti TV would fail its update check.
+      - name: Check that the tag is the app's version
+        run: |
+          version=$(grep -m1 -oP 'versionName = "\K[^"]+' app/build.gradle.kts)
+          if [ "$TAG" != "v$version" ]; then
+            echo "::error::Tag $TAG, but app/build.gradle.kts says $version."
+            exit 1
+          fi
+
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -55,8 +65,8 @@ jobs:
             echo "keyPassword=$KEY_PASSWORD"
           } > keystore.properties
 
-      - name: Test
-        run: ./gradlew :app:testGithubDebugUnitTest
+      - name: Test and lint
+        run: ./gradlew :app:testGithubDebugUnitTest :app:lintGithubDebug
 
       - name: Build release APK
         run: ./gradlew :app:assembleGithubRelease

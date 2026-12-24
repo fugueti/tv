@@ -4,6 +4,7 @@
     <string name="empty_apps">Nessuna app trovata</string>
     <string name="error_launch">Impossibile aprire %1$s</string>
     <string name="unavailable">Non disponibile su questo televisore</string>
+    <string name="settings_not_saved">Impossibile salvare la modifica. La memoria della TV potrebbe essere piena.</string>
     <string name="search_hint">Cerca film, programmi TV e altro</string>
     <string name="home_inputs">Ingressi</string>
     <string name="home_sleep">Timer</string>

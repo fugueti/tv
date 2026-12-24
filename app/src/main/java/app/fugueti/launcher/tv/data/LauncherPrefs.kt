@@ -2,25 +2,38 @@ package app.fugueti.launcher.tv.data
 
 import android.content.Context
 import androidx.datastore.core.DataStore
+import androidx.datastore.core.handlers.ReplaceFileCorruptionHandler
 import androidx.datastore.preferences.core.MutablePreferences
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.mutablePreferencesOf
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
-import androidx.datastore.preferences.preferencesDataStore
+import androidx.datastore.preferences.core.PreferenceDataStoreFactory
+import androidx.datastore.preferences.preferencesDataStoreFile
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.retryWhen
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.io.IOException
 import android.util.Log
 import android.util.Base64
 import androidx.datastore.preferences.core.doublePreferencesKey
@@ -29,11 +42,74 @@ import kotlinx.coroutines.flow.first
 import org.json.JSONArray
 import org.json.JSONObject
 
-private val Context.launcherPrefs: DataStore<Preferences> by preferencesDataStore(name = "launcher_prefs")
+private const val TAG = "LauncherPrefs"
 
-/** Launcher preferences in DataStore. */
+/** Launcher preferences in DataStore. One per process ([app.fugueti.launcher.tv.FuguetiApp.prefs]). */
 class LauncherPrefs(context: Context) {
-    private val store = context.applicationContext.launcherPrefs
+    private val copy = SettingsCopy(File(context.applicationContext.filesDir, "launcher_prefs_copy.json"))
+
+    /**
+     * A settings file that cannot be read (cut by a power loss, worn storage) is replaced by the copy,
+     * or by the defaults without one, instead of a home screen that crashes on every start.
+     */
+    private val store: DataStore<Preferences> = PreferenceDataStoreFactory.create(
+        corruptionHandler = ReplaceFileCorruptionHandler { e ->
+            val saved = copy.read()
+            Log.e(TAG, "settings file damaged, using ${if (saved == null) "the defaults" else "the copy"}", e)
+            saved ?: emptyPreferences()
+        },
+    ) { context.applicationContext.preferencesDataStoreFile("launcher_prefs") }
+
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val copyLock = Mutex()
+    private val readyLock = Mutex()
+    @Volatile private var ready = false
+
+    /** Before anything is read or changed: a file left empty (not damaged for DataStore) gets the copy back. */
+    private suspend fun ready() {
+        if (ready) return
+        readyLock.withLock {
+            if (ready) return
+            try {
+                if (store.data.first().asMap().isEmpty() && copy.hasValues()) {
+                    val saved = withContext(Dispatchers.IO) { copy.read() }
+                    if (saved != null && saved.asMap().isNotEmpty()) {
+                        Log.e(TAG, "settings file empty, using the copy")
+                        store.edit { it += saved }
+                    }
+                }
+            } catch (e: IOException) {
+                Log.w(TAG, "settings not checked", e)
+            }
+            ready = true
+        }
+        // Not now: checking the copy while the home screen starts delayed its first frame by 0.3 s on TVs.
+        updateCopy(FIRST_COPY_MS)
+    }
+
+    /** In the background, with whatever is saved by then: a change does not wait for its copy. */
+    private fun updateCopy(delayMs: Long = 0) {
+        scope.launch {
+            delay(delayMs)
+            copyLock.withLock {
+                runCatching {
+                    val now = store.data.first()
+                    if (copy.read() != now) copy.write(now)
+                }.onFailure { Log.w(TAG, "settings not copied", it) }
+            }
+        }
+    }
+
+    /** The last settings decoded: every reader gets the same ones instead of decoding them again. */
+    private class Decoded(val from: Preferences, val day: Long, val settings: LauncherSettings)
+    @Volatile private var decoded: Decoded? = null
+
+    private fun decode(p: Preferences): LauncherSettings {
+        // Dismissed titles come back on their day.
+        val day = java.time.LocalDate.now().toEpochDay()
+        decoded?.takeIf { it.from === p && it.day == day }?.let { return it.settings }
+        return readSettings(p).also { decoded = Decoded(p, day, it) }
+    }
 
     /** Custom wallpaper file (a local copy; the original may disappear). */
     val customWallpaperFile: File = File(context.applicationContext.filesDir, "wallpaper_custom")
@@ -47,12 +123,25 @@ class LauncherPrefs(context: Context) {
 
     /** The first read of a run also finishes or undoes a restore the TV was switched off in. */
     val settings: Flow<LauncherSettings> = flow {
+        ready()
         if (!imagesSettled) imagesLock.withLock {
-            if (!imagesSettled) runCatching { images.settle(restoredId()) }.onFailure { Log.w("LauncherPrefs", "restore not settled", it) }
+            if (!imagesSettled) runCatching { images.settle(restoredId()) }.onFailure { Log.w(TAG, "restore not settled", it) }
             imagesSettled = true
         }
-        emitAll(store.data.map(::readSettings))
+        emitAll(store.data.retryWhen { e, attempt ->
+            if (e !is IOException) return@retryWhen false
+            Log.w(TAG, "settings not read", e)
+            // The copy meanwhile: every screen waits for a first value.
+            if (attempt == 0L) emit(copy.read() ?: emptyPreferences())
+            delay(READ_RETRY_MS)
+            true
+        }.map(::decode))
     }
+
+    private val _saveFailed = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+
+    /** Emits when a setting could not be written (storage full): it keeps its previous value. */
+    val saveFailed: SharedFlow<Unit> = _saveFailed.asSharedFlow()
 
     private suspend fun restoredId(): String? = store.data.first()[RESTORED_ID]
 
@@ -135,7 +224,9 @@ class LauncherPrefs(context: Context) {
     suspend fun resetAll() = imagesLock.withLock {
         // While the id is still there: a leftover restore must not come back after the reset.
         runCatching { images.settle(restoredId()) }
-        store.edit { it.clear() }
+        // Not to be taken for a file that lost its contents.
+        copyLock.withLock { copy.delete() }
+        if (!edit { it.clear() }) return@withLock
         customWallpaperFile.delete()
         customIconsDir.deleteRecursively()
         Unit
@@ -147,21 +238,7 @@ class LauncherPrefs(context: Context) {
      */
     suspend fun export(): JSONObject {
         pruneAppIcons()
-        val values = JSONObject()
-        store.data.first().asMap().forEach { (key, value) ->
-            if (key.name in LOCAL_KEYS) return@forEach
-            val (type, v) = when (value) {
-                is Boolean -> "b" to value
-                is Int -> "i" to value
-                is Long -> "l" to value
-                is Float -> "f" to value.toDouble()
-                is Double -> "d" to value
-                is String -> "s" to value
-                is Set<*> -> "ss" to JSONArray(value.map { it.toString() })
-                else -> return@forEach
-            }
-            values.put(key.name, JSONObject().put("t", type).put("v", v))
-        }
+        val values = encodeValues(store.data.first(), without = LOCAL_KEYS)
         return JSONObject().put("format", BACKUP_FORMAT).put("version", 1).put("created", System.currentTimeMillis())
             .put("settings", values)
             .apply {
@@ -178,7 +255,7 @@ class LauncherPrefs(context: Context) {
     suspend fun import(json: JSONObject): Boolean {
         if (json.optString("format") != BACKUP_FORMAT) return false
         // Everything is read and checked before anything on this TV changes.
-        val restored = readBackupValues(json.getJSONObject("settings"))
+        val restored = decodeValues(json.getJSONObject("settings"), without = LOCAL_KEYS)
         // A value of the wrong type fails here, not on every later start of the home screen.
         readSettings(restored)
         val wallpaper = json.optString("wallpaper").takeIf { it.isNotEmpty() }?.let { Base64.decode(it, Base64.DEFAULT) }
@@ -210,6 +287,7 @@ class LauncherPrefs(context: Context) {
                     },
                     savedId = ::restoredId,
                 )
+                updateCopy()
             }
         }
         return true
@@ -272,8 +350,16 @@ class LauncherPrefs(context: Context) {
         if (name.isNullOrBlank()) it.remove(PROFILE_ACCOUNT) else it[PROFILE_ACCOUNT] = name
     }
 
-    private suspend fun edit(block: (MutablePreferences) -> Unit) {
+    /** False when it could not be written (full storage): reported in [saveFailed], never a crash. */
+    private suspend fun edit(block: (MutablePreferences) -> Unit): Boolean = try {
+        ready()
         store.edit { block(it) }
+        updateCopy()
+        true
+    } catch (e: IOException) {
+        Log.w(TAG, "settings not saved", e)
+        _saveFailed.tryEmit(Unit)
+        false
     }
 }
 
@@ -293,6 +379,8 @@ private val TOPBAR_TINT = stringPreferencesKey("topbar_tint")
 private val TOPBAR_CLOCK_LEFT = booleanPreferencesKey("topbar_clock_left")
 private val ROWS_ENABLED = booleanPreferencesKey("rows_enabled")
 private val PROFILE_ACCOUNT = stringPreferencesKey("profile_account")
+private const val READ_RETRY_MS = 5_000L
+private const val FIRST_COPY_MS = 15_000L
 private const val BACKUP_FORMAT = "fugueti-tv-backup"
 /** Kept out of backups: tied to this TV. */
 private val LOCAL_KEYS = setOf("profile_account", "restored_id")
@@ -421,10 +509,28 @@ internal fun readSettings(p: Preferences): LauncherSettings {
     )
 }
 
-/** The "settings" of a backup file (see [LauncherPrefs.export]); throws when an entry is malformed. */
-private fun readBackupValues(values: JSONObject): Preferences = mutablePreferencesOf().also { p ->
+/** Every value with its type, for a backup file or the copy. */
+internal fun encodeValues(p: Preferences, without: Set<String> = emptySet()): JSONObject = JSONObject().also { values ->
+    p.asMap().forEach { (key, value) ->
+        if (key.name in without) return@forEach
+        val (type, v) = when (value) {
+            is Boolean -> "b" to value
+            is Int -> "i" to value
+            is Long -> "l" to value
+            is Float -> "f" to value.toDouble()
+            is Double -> "d" to value
+            is String -> "s" to value
+            is Set<*> -> "ss" to JSONArray(value.map { it.toString() })
+            else -> return@forEach
+        }
+        values.put(key.name, JSONObject().put("t", type).put("v", v))
+    }
+}
+
+/** The values from [encodeValues]; throws when an entry is malformed. */
+internal fun decodeValues(values: JSONObject, without: Set<String> = emptySet()): Preferences = mutablePreferencesOf().also { p ->
     values.keys().forEach { name ->
-        if (name in LOCAL_KEYS) return@forEach
+        if (name in without) return@forEach
         val e = values.getJSONObject(name)
         when (e.getString("t")) {
             "b" -> p[booleanPreferencesKey(name)] = e.getBoolean("v")

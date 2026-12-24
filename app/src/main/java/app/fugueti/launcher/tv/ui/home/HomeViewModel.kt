@@ -22,7 +22,12 @@ import app.fugueti.launcher.tv.data.fullRowOrder
 import app.fugueti.launcher.tv.data.mergeOrder
 import app.fugueti.launcher.tv.data.moveItem
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -64,7 +69,13 @@ class HomeViewModel(
     // Shared: the home state and the highlights read the same TvProvider query.
     private val channels = combine(channelRepository.rows(channelRefresh), permission) { rows, granted ->
         ChannelsState(rows, granted)
-    }.shareIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), replay = 1)
+    }
+        // The apps do not wait for the TV's channels, which a new process reads for the first time.
+        .onStart { if (permission.value && channelRepository.neverRead) emit(ChannelsState(permission = true, loading = true)) }
+        .shareIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), replay = 1)
+
+    /** What the screen starts with when it was not created before in this process. */
+    private val coldStart: HomeUiState by lazy(::coldStartState)
 
     private val moves = combine(move, rowMove) { m, r -> m to r }
 
@@ -76,6 +87,7 @@ class HomeViewModel(
         .distinctUntilChanged()
         .flatMapLatest { config ->
             if (!config.enabled) flowOf(WeatherReading()) else flow {
+                withContext(Dispatchers.IO) { weatherRepository.saved(config.city, config.imperial, config.wind) }?.let { emit(it) }
                 while (true) {
                     // No network right after the TV turns on is common: retry sooner.
                     val (result, next) = weatherRepository.current(
@@ -90,7 +102,12 @@ class HomeViewModel(
             }
         }
         // Start from the cached reading (if any) so a recreated screen does not blink the weather.
-        .onStart { emit(WeatherReading(app.lastHomeState?.weather, app.lastHomeState?.weatherPlaceNotFound == true)) }
+        .onStart { (app.lastHomeState ?: coldStart).let { emit(WeatherReading(it.weather, it.weatherPlaceNotFound)) } }
+
+    private val _featuredSettled = MutableStateFlow(app.lastHomeState != null || !app.featured.hasSaved())
+
+    /** False while the spotlight of an earlier run is still on its way: its place is kept, so the apps do not move. */
+    val featuredSettled: StateFlow<Boolean> = _featuredSettled.asStateFlow()
 
     /**
      * Highlights from Continue watching, then the apps' own rows (one per app first): rebuilt when its first items change or on a new day
@@ -101,29 +118,38 @@ class HomeViewModel(
         combine(
             prefs.settings.map { it.rowsEnabled && it.featuredEnabled }.distinctUntilChanged(),
             // Only rows the user left on in Suggestions, minus the items they cleared.
-            combine(channels, prefs.settings) { ch, s -> FeaturedRepository.pick(ch.rows.filter { s.isRowVisible(it) }, s.featuredDismissed, s.featuredCount) }
+            combine(channels.filter { !it.loading }, prefs.settings) { ch, s -> FeaturedRepository.pick(ch.rows.filter { s.isRowVisible(it) }, s.featuredDismissed, s.featuredCount) }
                 // Everything counts, not only the titles: the next episode changes just the link.
-                .distinctUntilChanged(),
+                .distinctUntilChanged()
+                .flowOn(Dispatchers.Default),
             merge(flowOf(Unit), screenResumed),
         ) { on, programs, _ -> if (on) programs else emptyList() }
             .flatMapLatest { app.featured.featured(it) }
+            .onEach { _featuredSettled.value = true }
             .distinctUntilChanged()
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     val uiState: StateFlow<HomeUiState> =
         combine(appRepository.apps, prefs.settings, moves, weather, channels) { apps, settings, (m, r), w, ch ->
-            buildHomeState(apps, settings, m, w.weather, ch, r, w.placeNotFound)
+            // Suggestions above the apps: shown first, the apps would then be pushed off the screen.
+            if (ch.loading && settings.suggestionsFirst && settings.rowsEnabled && settings.rowsShown)
+                HomeUiState(settings = settings, weather = w.weather, weatherPlaceNotFound = w.placeNotFound, allApps = apps, channelsPermission = ch.permission)
+            else buildHomeState(apps, settings, m, w.weather, ch, r, w.placeNotFound)
         }
-            .onEach { if (it.movingPackage == null && it.movingRow == null) app.lastHomeState = it }
-            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), app.lastHomeState ?: coldStartState())
+            .onEach { if (!it.loading && it.movingPackage == null && it.movingRow == null) app.lastHomeState = it }
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), app.lastHomeState ?: coldStart)
 
     /**
      * After the system kills the process (low-RAM TVs, e.g. TCL, while another app is open), the home
      * screen comes back with no cached state. Read the saved settings before the first frame so it is
-     * not drawn once with the default layout (big top bar) and then redrawn with the user's.
+     * not drawn once with the default layout (big top bar) and then redrawn with the user's. The
+     * same for the last weather.
      */
-    private fun coldStartState(): HomeUiState =
-        HomeUiState(settings = runCatching { kotlinx.coroutines.runBlocking { prefs.settings.first() } }.getOrDefault(LauncherSettings()))
+    private fun coldStartState(): HomeUiState {
+        val settings = runCatching { kotlinx.coroutines.runBlocking { prefs.settings.first() } }.getOrDefault(LauncherSettings())
+        val weather = if (settings.weatherEnabled) weatherRepository.saved(settings.weatherCity, settings.weatherImperial, settings.weatherWindUnit)?.weather else null
+        return HomeUiState(settings = settings, weather = weather)
+    }
 
     // --- Move mode --------------------------------------------------------------------------
 

@@ -4,6 +4,7 @@
     <string name="empty_apps">Nenhum app encontrado</string>
     <string name="error_launch">Não foi possível abrir %1$s</string>
     <string name="unavailable">Indisponível nesta TV</string>
+    <string name="settings_not_saved">Não foi possível salvar a alteração. O armazenamento da TV pode estar cheio.</string>
 
     <string name="search_hint">Pesquise filmes, séries e mais</string>
     <string name="home_inputs">Entradas</string>

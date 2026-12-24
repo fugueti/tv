@@ -351,7 +351,7 @@ fun TopBar(
                                     if (pinned != null) {
                                         AppShortcut(pinned, onClick = { if (appMoving == null) onLaunchApp(pinned) },
                                             onLongClick = { if (moving == null && appMoving == null) appMenuFor = pinned },
-                                            modifier = appMoveKeys(pinned.packageName).focusRequester(appFocus.getOrPut(pinned.packageName) { FocusRequester() })
+                                            modifier = appMoveKeys(pinned.packageName).focusRequester(appFocus.requesterOf(pinned.packageName))
                                                 .onGloballyPositioned { appBounds[pinned.packageName] = it.boundsInWindow() })
                                     }
                                     val item = shortcuts.firstOrNull { it.name == entry }

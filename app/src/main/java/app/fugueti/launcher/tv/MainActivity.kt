@@ -17,8 +17,10 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
 import app.fugueti.launcher.tv.data.ChannelRepository
 import app.fugueti.launcher.tv.data.InstalledApp
 import app.fugueti.launcher.tv.data.TvProgram
@@ -76,6 +78,12 @@ class MainActivity : ComponentActivity() {
         system = SystemActions(this)
         // Google Play updates the Play build; only the GitHub build checks its releases.
         if (!BuildConfig.PLAY_STORE) Updates.init(this)
+
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.STARTED) {
+                viewModel.prefs.saveFailed.collect { toast(getString(R.string.settings_not_saved)) }
+            }
+        }
 
         // We are the home screen: Back with nothing open does nothing.
         onBackPressedDispatcher.addCallback(this) { }
@@ -168,19 +176,31 @@ class MainActivity : ComponentActivity() {
 
     /** Opens the program through the intent the app stored in its channel; without one, opens the app itself. */
     private fun openProgram(program: TvProgram) {
-        val direct = program.intentUri?.let { runCatching { Intent.parseUri(it, Intent.URI_INTENT_SCHEME) }.getOrNull() }
+        val direct = program.intentUri?.let(::channelIntent)
         val fallback = packageManager.getLeanbackLaunchIntentForPackage(program.packageName)
             ?: packageManager.getLaunchIntentForPackage(program.packageName)
         for (intent in listOfNotNull(direct, fallback)) {
             try {
                 startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
                 return
-            } catch (_: ActivityNotFoundException) {
-            } catch (_: SecurityException) {
+            } catch (e: RuntimeException) {
+                // Not only "not found" and "not allowed": the link is another app's, and e.g. a file://
+                // one throws FileUriExposedException. The app itself still opens.
+                android.util.Log.w("MainActivity", "cannot open ${program.packageName}", e)
             }
         }
         toast(getString(R.string.error_launch, program.title))
     }
+
+    /** The link of a card, as another app wrote it: it opens a screen and grants no access to files. */
+    private fun channelIntent(uri: String): Intent? =
+        runCatching { Intent.parseUri(uri, Intent.URI_INTENT_SCHEME) }.getOrNull()?.apply {
+            selector = null
+            flags = flags and (
+                Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION or
+                    Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION or Intent.FLAG_GRANT_PREFIX_URI_PERMISSION
+                ).inv()
+        }
 
     /** Linked: the account's page in TV Settings; otherwise the chooser. */
     private fun openProfile() {

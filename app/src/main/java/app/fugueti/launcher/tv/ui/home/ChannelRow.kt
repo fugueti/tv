@@ -20,6 +20,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.runtime.withFrameNanos
@@ -86,6 +87,12 @@ class RowFocus {
     }
 }
 
+/** The focused card of a row, by id and position. A plain holder: written on focus changes, never read while drawing. */
+private class HeldCard {
+    var id: Long? = null
+    var at = 0
+}
+
 /**
  * Channel row (or "Continue watching"). In move-row mode, ▲/▼ move the whole row up/down, OK
  * saves on key-up and Back cancels (through the BackHandler in HomeScreen).
@@ -123,14 +130,23 @@ fun ChannelRow(
     // Each card's requester, so focus can land on the neighbor of a hidden card.
     val cardFocus = rowFocus.cards
     var refocusAt by remember { mutableStateOf<Int?>(null) }
+    val held = remember { HeldCard() }
+    val programs by rememberUpdatedState(row.programs)
     LaunchedEffect(row.programs) {
-        val at = refocusAt ?: return@LaunchedEffect
+        val ids = row.programs.mapTo(HashSet()) { it.id }
+        cardFocus.keys.retainAll(ids)
+        // The app replaced its cards (many rewrite the whole channel) and the focused one, or the one
+        // with its menu open, is gone: focus would jump to another row, so it stays at that place here.
+        val gone = (held.id ?: openMenu)?.takeIf { it !in ids }
+        val at = refocusAt ?: held.at.takeIf { gone != null } ?: return@LaunchedEffect
         refocusAt = null
         if (row.programs.isEmpty()) return@LaunchedEffect
-        cardFocus.keys.retainAll(row.programs.map { it.id }.toSet())
         withFrameNanos { }
+        // Only now: if the rows change again before this, the next run still finds the card gone.
+        if (held.id == gone) held.id = null
         val target = at.coerceAtMost(row.programs.lastIndex)
-        runCatching { (if (target == 0) firstCard else cardFocus[row.programs[target].id])?.requestFocus() }
+        if (listState.layoutInfo.visibleItemsInfo.none { it.index == target }) listState.scrollToItem(target)
+        (if (target == 0) firstCard else cardFocus[row.programs[target].id]).tryFocus()
     }
     var edgeOpen by remember { mutableStateOf(false) }
     val moveButton = remember { FocusRequester() }
@@ -209,10 +225,15 @@ fun ChannelRow(
                     onMoveRow = onMoveRow,
                     onDropRow = onDropRow,
                     showTitle = showTitle,
-                    focusRequester = if (i == 0) firstCard else cardFocus.getOrPut(program.id) { FocusRequester() },
+                    focusRequester = if (i == 0) firstCard else cardFocus.requesterOf(program.id),
                     onLeftEdge = if (i == 0) ({ edgeOpen = true }) else null,
                     onBefore = onBefore,
                     onAfter = if (i == row.programs.lastIndex) onAfter else null,
+                    onFocused = { focused ->
+                        if (focused) { held.id = program.id; held.at = i }
+                        // Kept when the card lost focus by leaving the row's list (see above).
+                        else if (held.id == program.id && programs.any { it.id == program.id }) held.id = null
+                    },
                 )
             }
         }
@@ -239,6 +260,7 @@ private fun ProgramCard(
     onBefore: () -> Unit,
     /** Last card only: ▶. */
     onAfter: (() -> Unit)?,
+    onFocused: (Boolean) -> Unit,
 ) {
     val focus = focusRequester ?: remember { FocusRequester() }
     val rtl = androidx.compose.ui.platform.LocalLayoutDirection.current == androidx.compose.ui.unit.LayoutDirection.Rtl
@@ -284,7 +306,11 @@ private fun ProgramCard(
                 .height(CardHeight)
                 .focusRequester(focus)
                 .onGloballyPositioned { coords[0] = it }
-                .onFocusChanged { focused = it.isFocused; if (!it.isFocused) startPressed[0] = false }
+                .onFocusChanged {
+                    if (focused != it.isFocused) onFocused(it.isFocused)
+                    focused = it.isFocused
+                    if (!it.isFocused) startPressed[0] = false
+                }
                 .onPreviewKeyEvent { event ->
                     if (!rowMoving) {
                         val start = if (rtl) Key.DirectionRight else Key.DirectionLeft

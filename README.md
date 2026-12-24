@@ -91,7 +91,8 @@ to the TV program guide. `SHA256SUMS.txt` in each
 - Weather requests go to Open-Meteo with your city (or coordinates). With no city set, an
   approximate location comes from your IP address through [ipwho.is](https://ipwho.is/). Weather
   can be turned off in *Fugueti → Clock & Weather*.
-- Row posters are loaded from the image addresses the apps themselves publish.
+- Row posters are loaded from the image addresses the apps themselves publish (over `http` when that
+  is what the app published).
 - Spotlight looks up the titles you are watching on Cinemeta (`v3-cinemeta.strem.io`, Stremio's
   public metadata service) to get their art and details. Turn it off in
   *Fugueti → Suggestions → Spotlight*.
@@ -105,13 +106,14 @@ Requirements: JDK 17+ and the Android SDK (platform 37.2).
 
 ```bash
 ./gradlew :app:assembleGithubRelease
-./gradlew :app:testDebugUnitTest
+./gradlew :app:testGithubDebugUnitTest
 ```
 
-Release signing reads `keystore.properties` (`storeFile`, `storePassword`, `keyAlias`,
-`keyPassword`) at the repository root; it is the same key used for Fugueti. Without it the APK is
-signed with the debug key. Debug builds use the id `app.fugueti.launcher.tv.debug`, so they install
-next to the release.
+Release signing reads `keystore.properties` (GitHub APK, the same key used for Fugueti) and
+`keystore-play.properties` (Google Play bundle) at the repository root, each with `storeFile`,
+`storePassword`, `keyAlias` and `keyPassword`. Without its file a release build stops;
+`-PdebugSigning` signs it with the debug key instead. Debug builds use the id
+`app.fugueti.launcher.tv.debug`, so they install next to the release.
 
 ## License
 

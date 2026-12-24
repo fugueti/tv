@@ -147,7 +147,7 @@ fun FeaturedHero(
         content = {
             // Fixed height (with or without logo, details or synopsis) so switching items never moves
             // the grid; the full-width grid cell would force the width, so the Box lets the text keep 520 dp.
-            Box(Modifier.fillMaxWidth().height(TextHeight), contentAlignment = if (atEnd) Alignment.BottomEnd else Alignment.BottomStart) {
+            Box(Modifier.fillMaxWidth().height(HeroTextHeight), contentAlignment = if (atEnd) Alignment.BottomEnd else Alignment.BottomStart) {
                 shown?.let { (item, logo) -> Column(
                     Modifier.widthIn(max = 520.dp).graphicsLayer {
                         alpha = textAlpha.value * (1f - scrolled() / TextFade.toPx()).coerceIn(0f, 1f)
@@ -300,7 +300,7 @@ private fun Modifier.sideKeys(onStart: () -> Unit, onEnd: () -> Unit): Modifier 
     }
 }
 
-private val TextHeight = 144.dp
+internal val HeroTextHeight = 144.dp
 private val ActionsGap = 14.dp
 private val TitleFade = 24.dp
 private val TextFade = 60.dp

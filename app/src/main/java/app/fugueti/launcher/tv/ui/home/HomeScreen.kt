@@ -24,6 +24,7 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.withFrameNanos
@@ -112,6 +113,7 @@ import app.fugueti.launcher.tv.ui.settings.SettingsPanel
 import app.fugueti.launcher.tv.ui.settings.SettingsRoute
 import kotlinx.coroutines.flow.Flow
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import app.fugueti.launcher.tv.data.WallpaperBase
@@ -242,7 +244,7 @@ fun HomeScreen(
     // Each suggestion row's list and cards, by row key.
     val rowFocus = remember { mutableMapOf<String, RowFocus>() }
     LaunchedEffect(state.rows) { rowFocus.keys.retainAll(state.rows.mapTo(HashSet()) { it.key }) }
-    fun addShown() = state.apps.isEmpty() || state.settings.addTile == AddTile.SHOWN || (state.settings.addTile == AddTile.ON_RIGHT && addRevealed)
+    fun addShown() = !state.loading && (state.apps.isEmpty() || state.settings.addTile == AddTile.SHOWN || (state.settings.addTile == AddTile.ON_RIGHT && addRevealed))
     /** First or [last] card of the suggestion row at [index]. */
     fun jumpToRow(index: Int, last: Boolean = false) {
         val row = state.rows.getOrNull(index) ?: return
@@ -252,6 +254,20 @@ fun HomeScreen(
     }
     /** The last app, or the "+" after it. */
     fun jumpToAppsEnd() { if (addShown()) jumpTo(state.apps.size) { addFocus } else jumpToApp(state.apps.lastIndex) }
+    // The suggestion row with the focus, and its place.
+    val heldRow = remember { HeldRow() }
+    LaunchedEffect(state.rows) {
+        val menu = programMenu
+        val gone = (heldRow.key ?: menu?.first)?.takeIf { key -> state.rows.none { it.key == key } }
+        // The app took away the card whose menu was open: the menu went with it, so it no longer counts as
+        // open (▲ from the first row and the left edge action wait for menus to close).
+        if (menu != null && state.rows.none { r -> r.key == menu.first && r.programs.any { it.id == menu.second } }) programMenu = null
+        if (gone == null) return@LaunchedEffect
+        // The app took away the whole row under the focus: on to the one that takes its place.
+        withFrameNanos { }
+        if (heldRow.key == gone) heldRow.key = null
+        if (state.rows.isEmpty()) jumpToAppsEnd() else jumpToRow(heldRow.at.coerceAtMost(state.rows.lastIndex))
+    }
     // Right at the end of the apps (Fugueti > Apps > Right edge shortcut). A fresh press only, so a
     // held Right stops at the end instead of looping around.
     fun rightEdgeAction() {
@@ -353,6 +369,7 @@ fun HomeScreen(
         // A wallpaper plugin (Sofadrop...) draws its own title art: no spotlight, and its space stays
         // empty so the art shows between the top bar and the apps.
         val context = LocalContext.current
+        val resources = LocalResources.current
         val pluginBackdrop = state.settings.wallpaperBase == WallpaperBase.PLUGIN
         // The chosen plugin was uninstalled: back to the default wallpaper (checked on every return home).
         val homeState by LocalLifecycleOwner.current.lifecycle.currentStateFlow.collectAsStateWithLifecycle()
@@ -365,8 +382,8 @@ fun HomeScreen(
         val pluginItem = pluginCurrent.takeIf { pluginBackdrop }
         val pluginSettled by PluginWallpapers.settled.collectAsStateWithLifecycle()
         // The ▶ names the plugin it comes from ("Open Sofadrop title").
-        val pluginName = remember(pluginBackdrop, state.settings.wallpaperPlugin, state.allApps) {
-            if (pluginBackdrop) PluginWallpapers.find(context, state.settings.wallpaperPlugin)?.label else null
+        val pluginName by produceState<String?>(null, pluginBackdrop, state.settings.wallpaperPlugin, state.allApps) {
+            value = if (pluginBackdrop) PluginWallpapers.find(context, state.settings.wallpaperPlugin)?.label else null
         }
         val featured = if (pluginBackdrop) emptyList() else featuredAll
         val featuredIndex = remember { mutableIntStateOf(0) }
@@ -374,19 +391,22 @@ fun HomeScreen(
         // Set when a row gains focus, never on loss: an open menu holds the focus meanwhile.
         val pastFirstRow = remember { mutableStateOf(false) }
         val hasFeatured = featured.isNotEmpty()
+        // The spotlight comes after the channels are read, the apps before: they start where they will stay.
+        val featuredSettled by viewModel.featuredSettled.collectAsStateWithLifecycle()
+        val heroPlace = hasFeatured || (!featuredSettled && !pluginBackdrop && state.settings.rowsEnabled && state.settings.featuredEnabled)
         // What the grid shows before the first app, item by item (same conditions as below).
         val permissionCard = !state.loading && state.settings.rowsEnabled && !state.channelsPermission
         SideEffect {
             val noApps = !state.loading && state.apps.isEmpty()
             firstAppItem[0] = 1 + // the "Apps" title
-                (if (pluginBackdrop) 1 else 0) + (if (hasFeatured) 1 else 0) + (if (noApps) 1 else 0) +
+                (if (pluginBackdrop) 1 else 0) + (if (heroPlace) 1 else 0) + (if (noApps) 1 else 0) +
                 if (!suggestionsFirst) 0
-                else (if (hasFeatured) 0 else 1) + (if (permissionCard) 1 else 0) + state.rows.size
+                else (if (heroPlace) 0 else 1) + (if (permissionCard) 1 else 0) + state.rows.size
         }
         // The highlight arrives after the grid: the grid keeps "Apps" first and would leave it above
         // the screen. Scroll it in when the user is still at the top.
-        LaunchedEffect(hasFeatured) {
-            if (hasFeatured && gridState.firstVisibleItemIndex <= 2 && settingsStack.isEmpty()) {
+        LaunchedEffect(heroPlace) {
+            if (heroPlace && gridState.firstVisibleItemIndex <= 2 && settingsStack.isEmpty()) {
                 withFrameNanos { }
                 gridState.scrollToItem(0)
             }
@@ -502,7 +522,13 @@ fun HomeScreen(
                 },
             ) {
                 if (pluginBackdrop) fullWidth("plugin-gap") { Spacer(Modifier.height(if (round) PluginGapRound else PluginGap)) }
-                if (hasFeatured) fullWidth("featured") {
+                // The same air above the next title in every style, so the row under the apps fits whole.
+                val heroTuck = HeroBottom + rowGap + (if (round || suggestionsFirst) 0.dp else LabelRoom) - HeroAir
+                if (heroPlace) fullWidth("featured") {
+                    if (!hasFeatured) {
+                        Spacer(Modifier.height(HeroTop + HeroTextHeight - heroTuck + HeroBottom))
+                        return@fullWidth
+                    }
                     // The index is read here, inside the item: a rotation recomposes only this item.
                     val i = featuredIndex.intValue % featured.size
                     val current = featured[i]
@@ -511,8 +537,7 @@ fun HomeScreen(
                         index = i,
                         count = featured.size,
                         pillStyle = state.settings.topBar,
-                        // The same air above the next title in every style, so the row under the apps fits whole.
-                        tuck = HeroBottom + rowGap + (if (round || suggestionsFirst) 0.dp else LabelRoom) - HeroAir,
+                        tuck = heroTuck,
                         atEnd = state.settings.featuredRight,
                         onDown = { focusHome() },
                         scrolled = {
@@ -530,20 +555,21 @@ fun HomeScreen(
                             // Focusing Resume nudged the grid ~15 dp; pin it to the top instead.
                             if (it) rowScroll.toTop(animate = false)
                         },
-                        modifier = Modifier.wholeAtTop(gridState, "featured", HeroSlack, cut = { 0f }, fadeMs = FEATURED_LEAVE_MS).padding(top = 6.dp, bottom = HeroBottom),
+                        modifier = Modifier.wholeAtTop(gridState, "featured", HeroSlack, cut = { 0f }, fadeMs = FEATURED_LEAVE_MS).padding(top = HeroTop, bottom = HeroBottom),
                     )
                 }
 
                 // Suggestions first and no spotlight: the same air under the top bar the "Apps" title gets.
-                if (suggestionsFirst && !hasFeatured) fullWidth("top-gap") { Spacer(Modifier.height(maxOf(0.dp, clockOverflow - 38.dp))) }
+                if (suggestionsFirst && !heroPlace) fullWidth("top-gap") { Spacer(Modifier.height(maxOf(0.dp, clockOverflow - 38.dp))) }
                 val appsBlock: androidx.compose.foundation.lazy.grid.LazyGridScope.() -> Unit = {
-                fullWidth("header") {
+                // Nothing yet, rather than a title over an empty grid.
+                if (!state.loading) fullWidth("header") {
                     // The "Apps" title row absorbs ~38 dp of clock/weather overhang; beyond that the
                     // grid moves down so a tall clock (large, date, details) never covers the tiles.
                     Text(
                         // Without the spotlight, 20 dp of air under the top bar (more if the clock overhangs).
                         // Pulled down LabelRoom: title-to-tiles matches label-to-next-row below the grid.
-                        modifier = Modifier.wholeAtBottom(gridState, "header", AppsNeed).wholeAtTop(gridState, "header", TitleGive, topCut).padding(top = if (hasFeatured || suggestionsFirst) 0.dp else maxOf(20.dp, clockOverflow - 18.dp))
+                        modifier = Modifier.wholeAtBottom(gridState, "header", AppsNeed).wholeAtTop(gridState, "header", TitleGive, topCut).padding(top = if (heroPlace || suggestionsFirst) 0.dp else maxOf(20.dp, clockOverflow - 18.dp))
                             .offset(y = if (round) 0.dp else LabelRoom),
                         text = stringResource(R.string.row_apps),
                         fontSize = 15.sp,
@@ -559,7 +585,7 @@ fun HomeScreen(
 
                 val addTile = state.settings.addTile
                 // With no apps left there is no last app to reveal it from: the tile is the only way back.
-                val showAdd = state.apps.isEmpty() || addTile == AddTile.SHOWN || (addTile == AddTile.ON_RIGHT && addRevealed)
+                val showAdd = !state.loading && (state.apps.isEmpty() || addTile == AddTile.SHOWN || (addTile == AddTile.ON_RIGHT && addRevealed))
                 val appCell: @Composable (Int, InstalledApp) -> Unit = { index, app ->
                     AppTile(
                         app = app,
@@ -571,7 +597,7 @@ fun HomeScreen(
                         names = names,
                         columns = columns,
                         modifier = (if (index == 0) Modifier.focusRequester(firstTile) else Modifier)
-                            .focusRequester(tileFocus.getOrPut(app.packageName) { FocusRequester() }).then(
+                            .focusRequester(tileFocus.requesterOf(app.packageName)).then(
                             // "+" on demand: Right on the last app brings it in and focuses it.
                             if (addTile == AddTile.ON_RIGHT && index == state.apps.lastIndex) Modifier.onPreviewKeyEvent { e ->
                                 if (e.key != endKey || state.movingPackage != null || menuFor != null) return@onPreviewKeyEvent false
@@ -646,14 +672,14 @@ fun HomeScreen(
                                 },
                             )
                             // Add to folder → the same menu again, listing the folders.
-                            if (folderPickFor == app.packageName) return@menuActions state.settings.folders.map { f ->
+                            if (folderPickFor == app.packageName) return@menuActions state.settings.folders.filter { f -> f.apps.any { p -> state.allApps.any { it.packageName == p } } }.map { f ->
                                 MenuAction(0, R.drawable.ic_folder, f.name) {
                                     // The app leaves the grid: focus stays at its place, not on the top bar.
                                     refocusAt = index
                                     viewModel.addToFolder(app.packageName, f.id)
                                 }
                             } + MenuAction(R.string.folder_new, R.drawable.ic_add) {
-                                val name = context.getString(R.string.folder_default_name, state.settings.folders.size + 1)
+                                val name = freeFolderName(state.settings.folders.map { it.name }) { resources.getString(R.string.folder_default_name, it) }
                                 namingReturn = index
                                 naming = viewModel.createFolder(app.packageName, name) to name
                             }
@@ -739,7 +765,7 @@ fun HomeScreen(
                             square = square,
                             names = names,
                             columns = columns,
-                            modifier = modifier.focusRequester(tileFocus.getOrPut(app.packageName) { FocusRequester() }),
+                            modifier = modifier.focusRequester(tileFocus.requesterOf(app.packageName)),
                             onLaunch = { onLaunch(app) },
                             onOpenMenu = { menuFor = app.packageName },
                             onCloseMenu = { menuFor = null },
@@ -882,7 +908,9 @@ fun HomeScreen(
                             Modifier.wholeAtBottom(gridState, "row:${row.key}", RowNeed + titleRoom)
                             .padding(top = titleRoom)
                             .onFocusChanged {
-                                if (it.hasFocus) pastFirstRow.value = index > 0
+                                if (it.hasFocus) { pastFirstRow.value = index > 0; heldRow.key = row.key; heldRow.at = index }
+                                // Kept when focus left because the row itself did (see above).
+                                else if (heldRow.key == row.key && latest.rows.any { r -> r.key == row.key }) heldRow.key = null
                                 // The first one under the spotlight goes back to the top instead (below).
                                 if (it.hasFocus && !(suggestionsFirst && hasFeatured && index == 0)) rowScroll.enter()
                             }
@@ -1041,6 +1069,12 @@ private fun Modifier.focusLabelBounds(column: Int, columns: Int) = layout { meas
 }
 
 private const val FOCUS_LABEL_MAX_TILES = 1.9f
+
+/** A plain holder: written on focus changes, never read while drawing. */
+private class HeldRow {
+    var key: String? = null
+    var at = 0
+}
 
 /** The app whose uninstall was opened: its grid index (its folder's, inside one) and its neighbor there. */
 private data class Uninstalling(val packageName: String, val index: Int, val neighbor: String? = null)
@@ -1227,6 +1261,7 @@ private val TitleGive = 10.dp
 private val HalfCards = 94.dp
 /** How far the spotlight can move up before its text goes: past the nudge of focusing the apps. */
 private val HeroSlack = 16.dp
+private val HeroTop = 6.dp
 private val HeroBottom = 10.dp
 /** From the spotlight's text (or its open actions) to the next title. */
 private val HeroAir = 22.dp

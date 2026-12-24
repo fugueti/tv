@@ -18,6 +18,7 @@ import kotlinx.coroutines.withContext
 import java.time.LocalTime
 import kotlin.math.exp
 import kotlin.math.max
+import kotlin.math.roundToInt
 
 /*
  * "I See Stars Live": the default wallpaper ("I See Stars" by haven1, Fedora 30, CC0 1.0) with the
@@ -45,6 +46,13 @@ private fun phase(h: Float): Phase {
     return Phase(night, dawn, dusk)
 }
 
+/** The same number while the sky keeps its colors (to 1%); it changes every 2 min at most. */
+internal fun skyStep(hour: Float): Int {
+    val (night, dawn, dusk) = phase((hour * 60).toInt() / 2 * 2 / 60f)
+    fun percent(v: Float) = (v * 100).roundToInt()
+    return (percent(night) * 101 + percent(dawn)) * 101 + percent(dusk)
+}
+
 /** Hour of the day (0–24) for the sky, refreshed every 30 s; [override] pins it (debug). */
 @Composable
 fun rememberSkyHour(override: Float?): Float {
@@ -66,8 +74,8 @@ private fun clockHour(): Float = LocalTime.now().let { it.hour + it.minute / 60f
  */
 @Composable
 fun rememberLiveSky(base: ImageBitmap?, hour: Float): ImageBitmap? {
-    // Rounded so the bitmap is only rebuilt when the colors visibly change.
-    val step = (hour * 60).toInt() / 2
+    // Only when the colors visibly change: most of the day and of the night they do not.
+    val step = skyStep(hour)
     val baked by produceState<ImageBitmap?>(null, base, step) {
         if (base != null) value = withContext(Dispatchers.Default) { bake(base, hour) }
     }

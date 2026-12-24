@@ -10,6 +10,9 @@ import kotlinx.coroutines.ensureActive
 /** requestFocus() that reports every failure as false: the target may be missing or not composed. */
 internal fun FocusRequester?.tryFocus(): Boolean = runCatching { this?.requestFocus() == true }.getOrDefault(false)
 
+/** The requester kept for [key], made on first use. */
+internal fun <K> MutableMap<K, FocusRequester>.requesterOf(key: K): FocusRequester = getOrPut(key) { FocusRequester() }
+
 /** Whether grid item [index] is on screen, at least in part. */
 internal fun LazyGridState.isOnScreen(index: Int) = layoutInfo.visibleItemsInfo.any { it.index == index }
 

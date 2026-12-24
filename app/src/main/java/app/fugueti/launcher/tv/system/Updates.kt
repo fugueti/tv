@@ -17,6 +17,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONObject
 import java.io.File
 import java.net.HttpURLConnection
@@ -73,9 +74,14 @@ object Updates {
     private val CHECK_TIME: LocalTime = LocalTime.of(10, 0)
     private val CHECK_WINDOW: Duration = Duration.ofMinutes(30)
     private val CHECK_INTERVAL: Duration = Duration.ofDays(1)
+    /** After a check that failed (GitHub blocked or no network): not every minute, waking the process. */
+    private val RETRY_INTERVAL: Duration = Duration.ofHours(1)
+    /** Android gives a background broadcast 60 s; the network timeouts of one check can add up to more. */
+    private const val BROADCAST_MS = 45_000L
 
     private const val PREFS = "fugueti_updates"
     private const val KEY_LAST_CHECK = "last_check"
+    private const val KEY_LAST_FAILURE = "last_failure"
     private const val KEY_VERSION = "version"
     private const val KEY_URL = "url"
     private const val KEY_SHA = "sha256"
@@ -111,17 +117,22 @@ object Updates {
     /** Sets the alarm for the next check. A check missed by more than a day runs within minutes. */
     fun schedule(context: Context) {
         val alarmManager = context.getSystemService(AlarmManager::class.java) ?: return
-        val now = ZonedDateTime.now()
-        val lastCheck = prefs(context).getLong(KEY_LAST_CHECK, 0L)
-        val overdue = now.toInstant().toEpochMilli() - lastCheck > CHECK_INTERVAL.toMillis()
-        val triggerAt = if (overdue) {
-            now.plusMinutes(1)
-        } else {
-            val today = now.with(CHECK_TIME).withSecond(0).withNano(0)
-            if (today.isAfter(now)) today else today.plusDays(1)
-        }
+        val triggerAt = nextCheck(ZonedDateTime.now(), prefs(context).getLong(KEY_LAST_CHECK, 0L), prefs(context).getLong(KEY_LAST_FAILURE, 0L))
         alarmManager.setWindow(AlarmManager.RTC, triggerAt.toInstant().toEpochMilli(), CHECK_WINDOW.toMillis(), checkIntent(context))
         Log.d(TAG, "Next update check at $triggerAt")
+    }
+
+    /** When to check next, given the last check that worked and the last that failed (epoch ms, 0: never). */
+    internal fun nextCheck(now: ZonedDateTime, lastCheck: Long, lastFailure: Long): ZonedDateTime {
+        val nowMs = now.toInstant().toEpochMilli()
+        if (nowMs - lastCheck > CHECK_INTERVAL.toMillis()) {
+            // A failure "in the future" is from before the TV's clock was set.
+            val sinceFailure = (nowMs - lastFailure).takeIf { it >= 0 } ?: Long.MAX_VALUE
+            val wait = (RETRY_INTERVAL.toMillis() - sinceFailure).coerceAtLeast(0)
+            return now.plus(Duration.ofMillis(wait)).plusMinutes(1)
+        }
+        val today = now.with(CHECK_TIME).withSecond(0).withNano(0)
+        return if (today.isAfter(now)) today else today.plusDays(1)
     }
 
     private fun checkIntent(context: Context): PendingIntent = PendingIntent.getBroadcast(
@@ -134,13 +145,22 @@ object Updates {
     /** Background check (alarm), then the next alarm. */
     fun runScheduledCheck(context: Context, onDone: () -> Unit) {
         val app = context.applicationContext
-        scope.launch {
+        val check = scope.launch {
             try {
                 check(app, showProgress = false)
             } finally {
                 schedule(app)
-                onDone()
             }
+        }
+        // The broadcast ends in time even when the check is still waiting for the network.
+        scope.launch {
+            if (withTimeoutOrNull(BROADCAST_MS) { check.join() } == null) {
+                // Android may close Fugueti once the broadcast ends, and the check with it: the next
+                // one is set now, as after a failure.
+                prefs(app).edit().putLong(KEY_LAST_FAILURE, System.currentTimeMillis()).commit()
+                schedule(app)
+            }
+            onDone()
         }
     }
 
@@ -157,13 +177,14 @@ object Updates {
         if (showProgress) _state.value = UpdateState.Checking
         try {
             val update = fetchLatest(context, currentVersion(context))
-            prefs(context).edit().putLong(KEY_LAST_CHECK, System.currentTimeMillis()).apply()
+            prefs(context).edit().putLong(KEY_LAST_CHECK, System.currentTimeMillis()).remove(KEY_LAST_FAILURE).apply()
             store(context, update)
             _available.value = update
             val busy = _state.value is UpdateState.Downloading || _state.value is UpdateState.Downloaded
             if (!busy) _state.value = update?.let { UpdateState.Available(it) } ?: UpdateState.UpToDate
         } catch (e: Exception) {
             Log.w(TAG, "Update check failed", e)
+            prefs(context).edit().putLong(KEY_LAST_FAILURE, System.currentTimeMillis()).apply()
             if (showProgress) _state.value = _available.value?.let { UpdateState.Available(it) } ?: UpdateState.Failed
         }
     }
@@ -344,7 +365,12 @@ object Updates {
 
     /** Hands the APK to the system installer (it asks for "install unknown apps" itself). */
     fun install(context: Context) {
-        val file = (_state.value as? UpdateState.Downloaded)?.file ?: return
+        val (update, file) = _state.value as? UpdateState.Downloaded ?: return
+        // Android empties the cache when storage runs low: download it again.
+        if (!file.exists()) {
+            _state.value = UpdateState.Available(update)
+            return
+        }
         val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
         val intent = Intent(Intent.ACTION_VIEW)
             .setDataAndType(uri, "application/vnd.android.package-archive")

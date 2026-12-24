@@ -4,6 +4,7 @@
     <string name="empty_apps">Keine Apps gefunden</string>
     <string name="error_launch">%1$s konnte nicht geöffnet werden</string>
     <string name="unavailable">Auf diesem Fernseher nicht verfügbar</string>
+    <string name="settings_not_saved">Die Änderung konnte nicht gespeichert werden. Der Speicher des Fernsehers ist möglicherweise voll.</string>
     <string name="search_hint">Filme, TV-Sendungen und mehr suchen</string>
     <string name="home_inputs">Eingänge</string>
     <string name="home_sleep">Timer</string>

@@ -12,13 +12,19 @@ import android.os.Parcel
 import android.util.Log
 import app.fugueti.launcher.tv.data.maxDecodePixels
 import app.fugueti.launcher.tv.data.widthSample
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.coroutines.resume
 import kotlinx.coroutines.flow.MutableStateFlow
 import java.net.URL
+import java.util.concurrent.ConcurrentHashMap
 import java.io.InputStream
 
 /**
@@ -33,6 +39,11 @@ object PluginWallpapers {
     const val ACTION = "tv.projectivy.plugin.WALLPAPER_PROVIDER"
     private const val DESCRIPTOR = "tv.projectivy.plugin.wallpaperprovider.api.IWallpaperProviderService"
     private const val TX_GET_WALLPAPERS = IBinder.FIRST_CALL_TRANSACTION
+
+    private const val CALL_MS = 30_000L
+    private val calls = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    /** The last call made to each plugin. */
+    private val lastCall = ConcurrentHashMap<ComponentName, Job>()
 
     /** Event types from the API's WallpaperUpdateEventType. */
     const val EVENT_TIME_ELAPSED = 1
@@ -81,16 +92,16 @@ object PluginWallpapers {
 
     data class Item(val uri: String, val type: Int, val title: String?, val actionUri: String?)
 
-    fun providers(context: Context): List<Provider> {
+    suspend fun providers(context: Context): List<Provider> = withContext(Dispatchers.IO) {
         val pm = context.packageManager
-        return pm.queryIntentServices(Intent(ACTION), 0).map {
+        pm.queryIntentServices(Intent(ACTION), 0).map {
             val si = it.serviceInfo
             Provider(ComponentName(si.packageName, si.name), si.loadLabel(pm).toString())
         }.sortedBy { it.label.lowercase() }
     }
 
     /** The chosen plugin if still installed; with none chosen yet (older setting), the first one. */
-    fun find(context: Context, flat: String?): Provider? {
+    suspend fun find(context: Context, flat: String?): Provider? {
         val all = providers(context)
         return if (flat == null) all.firstOrNull() else all.firstOrNull { it.component.flattenToString() == flat }
     }
@@ -103,30 +114,47 @@ object PluginWallpapers {
      * Runs [block] while bound to the plugin's service. Some TVs (TCL) kill background apps right
      * after they start, so the plugin's content provider would be gone before its image is read; a
      * binding from the app on screen keeps the plugin's process alive for the call.
+     *
+     * A call into another app cannot be interrupted: past [CALL_MS] it is left behind on its own
+     * thread, and that plugin is not called again until it ends (unbinding usually ends it).
      */
     private suspend fun <T> withService(context: Context, provider: ComponentName, block: suspend (IBinder) -> T): T? {
         val app = context.applicationContext
         var connection: ServiceConnection? = null
-        val binder = withTimeoutOrNull(10_000) {
-            suspendCancellableCoroutine<IBinder?> { cont ->
-                val conn = object : ServiceConnection {
-                    override fun onServiceConnected(name: ComponentName, service: IBinder) {
-                        if (cont.isActive) cont.resume(service)
-                    }
-                    override fun onServiceDisconnected(name: ComponentName) {}
-                    override fun onNullBinding(name: ComponentName) {
-                        if (cont.isActive) cont.resume(null)
-                    }
-                }
-                connection = conn
-                val ok = runCatching {
-                    app.bindService(Intent(ACTION).setComponent(provider), conn, Context.BIND_AUTO_CREATE)
-                }.getOrDefault(false)
-                if (!ok && cont.isActive) cont.resume(null)
-            }
-        }
+        // Binding is inside the try: leaving while the plugin starts must unbind it too.
         return try {
-            if (binder == null) null else withContext(Dispatchers.IO) { block(binder) }
+            val binder = withTimeoutOrNull(10_000) {
+                suspendCancellableCoroutine<IBinder?> { cont ->
+                    val conn = object : ServiceConnection {
+                        override fun onServiceConnected(name: ComponentName, service: IBinder) {
+                            if (cont.isActive) cont.resume(service)
+                        }
+                        override fun onServiceDisconnected(name: ComponentName) {}
+                        override fun onNullBinding(name: ComponentName) {
+                            if (cont.isActive) cont.resume(null)
+                        }
+                    }
+                    connection = conn
+                    val ok = runCatching {
+                        app.bindService(Intent(ACTION).setComponent(provider), conn, Context.BIND_AUTO_CREATE)
+                    }.getOrDefault(false)
+                    if (!ok && cont.isActive) cont.resume(null)
+                }
+            }
+            if (binder == null) return null
+            // Usually only the call of a screen that was just recreated: it ends in a moment.
+            withTimeoutOrNull(CALL_MS) { lastCall[provider]?.join() }
+            if (lastCall[provider]?.isActive == true) {
+                Log.w(TAG, "${provider.packageName} has not answered the last call yet")
+                return null
+            }
+            val call = calls.async { runCatching { block(binder) } }
+            lastCall[provider] = call
+            val result = withTimeoutOrNull(CALL_MS) { call.await() }
+            if (result == null) Log.w(TAG, "${provider.packageName} did not answer")
+            result?.getOrThrow()
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             Log.w(TAG, "plugin call failed", e)
             null

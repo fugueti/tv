@@ -56,6 +56,12 @@ class FeaturedRepository(context: Context) {
     private val lowRam = context.getSystemService(ActivityManager::class.java).isLowRamDevice
     private val lock = Mutex()
 
+    /** There while the spotlight has items; the index alone stays behind when the last one goes. */
+    private val shown = File(context.filesDir, "featured_shown")
+
+    /** It had items in the last run: it is about to come back, so the home screen keeps its place. */
+    fun hasSaved(): Boolean = shown.exists()
+
     /**
      * The highlights for [watchNext], in its order: first what is cached (if it covers them all),
      * then with whatever was missing or old looked up. Link and episode always come from
@@ -65,9 +71,11 @@ class FeaturedRepository(context: Context) {
     fun featured(watchNext: List<TvProgram>): Flow<List<Featured>> = flow {
         val programs = watchNext.take(COUNTS.max())
         if (programs.isEmpty()) {
+            shown.delete()
             emit(emptyList())
             return@flow
         }
+        runCatching { shown.createNewFile() }
         var wait = RETRY_MS
         var first = true
         while (true) {
@@ -267,7 +275,12 @@ class FeaturedRepository(context: Context) {
                 put("aspect", e.program.aspectRatio.toDouble()); put("intentUri", e.program.intentUri.orEmpty()); put("packageName", e.program.packageName)
             })
         }
-        runCatching { index.writeText(JSONObject().put("items", array).toString()) }
+        // Aside first: cut by a full disk or a power loss, the index in use stays whole.
+        runCatching {
+            val tmp = File(dir, index.name + ".tmp")
+            tmp.writeText(JSONObject().put("items", array).toString())
+            check(tmp.renameTo(index)) { "cannot write ${index.name}" }
+        }.onFailure { Log.w(TAG, "index not saved", it) }
         // Files of items no longer featured.
         val keep = items.flatMap { listOfNotNull(it.background?.name, it.logo?.name) }.toSet() + index.name
         dir.listFiles()?.filter { it.name !in keep }?.forEach { it.delete() }
@@ -362,10 +375,13 @@ class FeaturedRepository(context: Context) {
         private const val LOGO_W = 720
         private const val CINEMETA = "https://v3-cinemeta.strem.io"
         /** stremio:///detail/series/tt16358384/tt16358384%3A3%3A6 */
-        private val STREMIO = Regex("""stremio:///detail/(series|movie)/(tt\d+)(?:/([^?]+))?""")
-        private val YOUTUBE = Regex("""youtube\.com/watch\?v=([\w-]{6,})""")
-        /** Phrases in the languages the apps' rows usually come in; whole words only. */
-        private val RESUME = listOf(
+        private val STREMIO by lazy { Regex("""stremio:///detail/(series|movie)/(tt\d+)(?:/([^?]+))?""") }
+        private val YOUTUBE by lazy { Regex("""youtube\.com/watch\?v=([\w-]{6,})""") }
+        /**
+         * Phrases in the languages the apps' rows usually come in; whole words only. Lazy, and first
+         * used off the main thread: compiling them takes about 0.3 s on TVs.
+         */
+        private val RESUME by lazy { listOf(
             // en
             """(continue|keep|resume|currently|still) (watching|playing)""", """(continue|pick up|resume) where""",
             // pt, es
@@ -378,8 +394,8 @@ class FeaturedRepository(context: Context) {
             """(resume|retomar|reprendre|reprenez|riprendi|fortsetzen)""",
         ).map { Regex("""(?<!\p{L})$it(?!\p{L})""", RegexOption.IGNORE_CASE) } +
             // A row called just "Continue", with or without the app's name before it.
-            Regex("""(^|: )(continue|continuar|continuer|continua|continúa)$""", RegexOption.IGNORE_CASE)
-        private val EPISODE = Regex(""":(\d+):(\d+)$""")
+            Regex("""(^|: )(continue|continuar|continuer|continua|continúa)$""", RegexOption.IGNORE_CASE) }
+        private val EPISODE by lazy { Regex(""":(\d+):(\d+)$""") }
     }
 }
 

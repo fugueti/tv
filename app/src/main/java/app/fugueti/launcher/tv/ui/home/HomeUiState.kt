@@ -16,8 +16,8 @@ data class MoveState(val packageName: String, val order: List<String>, val savin
 /** Row being moved: [order] is the temporary order of row keys. */
 data class RowMoveState(val key: String, val order: List<String>, val saving: Boolean = false)
 
-/** Rows read from the TvProvider and whether permission to read them was granted. */
-data class ChannelsState(val rows: List<TvRow> = emptyList(), val permission: Boolean = false)
+/** Rows read from the TvProvider and whether permission to read them was granted; [loading]: not read yet. */
+data class ChannelsState(val rows: List<TvRow> = emptyList(), val permission: Boolean = false, val loading: Boolean = false)
 
 data class HomeUiState(
     val loading: Boolean = true,
@@ -80,3 +80,7 @@ internal fun withoutDismissed(rows: List<TvRow>, dismissed: Set<String>): List<T
         else r.copy(programs = r.programs.filterNot { cardKey(it) in dismissed || app.fugueti.launcher.tv.data.FeaturedRepository.seriesKey(it) in dismissed })
             .takeIf { it.programs.isNotEmpty() }
     }
+
+/** The first of "Folder 1", "Folder 2"... that no folder has: deleting one must not lead to two alike. */
+internal fun freeFolderName(taken: List<String>, name: (Int) -> String): String =
+    generateSequence(1) { it + 1 }.map(name).first { it !in taken }

@@ -33,7 +33,7 @@ class FuguetiApp : Application(), SingletonImageLoader.Factory {
     val imageLoader by lazy { AppImageLoader(this, lowRam) }
     val appRepository by lazy { AppRepository(this) }
     val prefs by lazy { LauncherPrefs(this) }
-    val weather by lazy { WeatherRepository() }
+    val weather by lazy { WeatherRepository(java.io.File(cacheDir, "weather.json")) }
     val featured by lazy { FeaturedRepository(this) }
     val channels by lazy { ChannelRepository(this, getString(R.string.row_watch_next), maxPerRow = if (lowRam) 15 else 30) }
 

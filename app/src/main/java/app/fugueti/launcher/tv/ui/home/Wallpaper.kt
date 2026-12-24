@@ -58,13 +58,17 @@ import kotlinx.coroutines.withTimeoutOrNull
 fun Wallpaper(settings: LauncherSettings, customFile: File, featuredArt: ImageBitmap? = null, featuredFaint: Boolean = false, dimPlugin: Boolean = false) {
     val context = LocalContext.current
     val screenWidth = remember(context) { context.resources.displayMetrics.widthPixels }
-    val custom by produceState<ImageBitmap?>(null, settings.wallpaperBase, settings.customWallpaperVersion) {
-        value = if (settings.wallpaperBase == WallpaperBase.CUSTOM) loadCustom(customFile, context) else null
+    // Null while the picture is being read: black until then, not the default artwork.
+    val read by produceState<CustomImage?>(null, settings.wallpaperBase, settings.customWallpaperVersion) {
+        value = if (settings.wallpaperBase == WallpaperBase.CUSTOM) CustomImage(loadCustom(customFile, context)) else null
     }
+    val custom = read?.image
     val needsArtwork = settings.wallpaperBase == WallpaperBase.LIVE || settings.wallpaperBase == WallpaperBase.PICTURE ||
-        (settings.wallpaperBase == WallpaperBase.CUSTOM && custom == null)
+        (settings.wallpaperBase == WallpaperBase.CUSTOM && read != null && custom == null)
     val artwork by produceState<ImageBitmap?>(null, needsArtwork, screenWidth) {
         value = if (needsArtwork) defaultWallpaper(context.resources, screenWidth) else null
+        // Up to 8 MB kept for nothing under another wallpaper.
+        if (!needsArtwork) defaultCache = null
     }
     val plugin = rememberPluginWallpaper(if (settings.wallpaperBase == WallpaperBase.PLUGIN) settings.wallpaperPlugin ?: "" else null, screenWidth)
     val image: ImageBitmap? = when {
@@ -141,6 +145,9 @@ fun Wallpaper(settings: LauncherSettings, customFile: File, featuredArt: ImageBi
         },
     )
 }
+
+/** The custom wallpaper once read; [image] is null when there is none that can be shown. */
+private class CustomImage(val image: ImageBitmap?)
 
 /** Draws [image] like ContentScale.Crop (centered, filling the area) in a single call. */
 private fun DrawScope.drawCropped(image: ImageBitmap, alpha: Float = 1f, colorFilter: ColorFilter? = null) {

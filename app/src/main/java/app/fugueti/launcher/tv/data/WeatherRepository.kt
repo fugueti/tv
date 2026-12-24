@@ -6,6 +6,8 @@ import app.fugueti.launcher.tv.R
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
+import android.util.Log
+import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
@@ -38,7 +40,7 @@ data class WeatherReading(val weather: Weather? = null, val placeNotFound: Boole
  * Location: the city or "lat, lon" entered by the user, or an IP-based estimate (ipwho.is) when
  * that is empty. An unknown city shows no weather: the IP's would pass for the weather there.
  */
-class WeatherRepository {
+class WeatherRepository(private val file: File) {
 
     private data class Cached(val key: Triple<String, Boolean, WindUnit>, val at: Long, val reading: WeatherReading)
 
@@ -47,6 +49,35 @@ class WeatherRepository {
 
     private companion object {
         const val STALE_MS = 3 * 60 * 60 * 1000L
+        const val PLACE_MS = 6 * 60 * 60 * 1000L
+    }
+
+    /**
+     * The last reading for these settings while it still says something (up to 3 h), from disk when
+     * the process is new: low-RAM TVs close Fugueti while another app is open.
+     */
+    fun saved(city: String, imperial: Boolean, windUnit: WindUnit): WeatherReading? {
+        val key = Triple(city, imperial, windUnit)
+        if (last == null) last = runCatching { load() }.getOrNull()
+        return last?.takeIf { it.key == key && System.currentTimeMillis() - it.at in 0 until STALE_MS }?.reading
+    }
+
+    private fun load(): Cached? {
+        if (!file.isFile) return null
+        val o = JSONObject(file.readText())
+        val imperial = o.getBoolean("imperial")
+        val wind = WindUnit.valueOf(o.getString("wind"))
+        // The service's own answer, not the icon and text ids: those change with every version.
+        return Cached(Triple(o.getString("city"), imperial, wind), o.getLong("at"), WeatherReading(readWeather(o.getJSONObject("answer"), o.getString("place"), imperial, wind)))
+    }
+
+    private fun save(city: String, imperial: Boolean, windUnit: WindUnit, place: String, answer: JSONObject) {
+        runCatching {
+            val tmp = File(file.path + ".tmp")
+            tmp.writeText(JSONObject().put("city", city).put("imperial", imperial).put("wind", windUnit.name)
+                .put("at", System.currentTimeMillis()).put("place", place).put("answer", answer).toString())
+            check(tmp.renameTo(file)) { "cannot write ${file.name}" }
+        }.onFailure { Log.w("WeatherRepository", "weather not saved", it) }
     }
 
     /**
@@ -75,16 +106,22 @@ class WeatherRepository {
                     "&daily=temperature_2m_max,temperature_2m_min&forecast_days=1&timezone=auto$units",
             ),
         )
+        val weather = readWeather(json, place.name, imperial, windUnit)
+        save(city, imperial, windUnit, place.name, json)
+        WeatherReading(weather)
+    }
+
+    private fun readWeather(json: JSONObject, place: String, imperial: Boolean, windUnit: WindUnit): Weather {
         val current = json.getJSONObject("current")
         val daily = json.optJSONObject("daily")
         val code = current.optInt("weather_code")
         val temperature = current.optDouble("temperature_2m").roundToInt()
-        val weather = Weather(
+        return Weather(
             temperature = temperature,
             imperial = imperial,
             icon = iconFor(code, isDay = current.optInt("is_day", 1) == 1),
             description = descriptionFor(code),
-            place = place.name,
+            place = place,
             minTemperature = daily?.optJSONArray("temperature_2m_min")?.optDouble(0)?.takeIf { !it.isNaN() }?.roundToInt() ?: temperature,
             maxTemperature = daily?.optJSONArray("temperature_2m_max")?.optDouble(0)?.takeIf { !it.isNaN() }?.roundToInt() ?: temperature,
             humidity = current.optDouble("relative_humidity_2m", 0.0).roundToInt(),
@@ -92,16 +129,23 @@ class WeatherRepository {
             windUnit = windUnit,
             windDirection = current.optDouble("wind_direction_10m", 0.0).roundToInt(),
         )
-        WeatherReading(weather)
     }
 
     private data class Place(val lat: Double, val lon: Double, val name: String)
 
+    private class FoundPlace(val city: String, val at: Long, val place: Place)
+
+    /** A TV does not move between two readings: the place is looked up again only after [PLACE_MS]. */
+    @Volatile private var lastPlace: FoundPlace? = null
+
     private fun resolvePlace(city: String): Place? {
         val manual = city.trim()
-        if (manual.isEmpty()) return ipPlace()
         parseCoordinates(manual)?.let { (lat, lon) -> return Place(lat, lon, manual) }
-        return geocodeQueries(manual).firstNotNullOfOrNull(::geocode)
+        val now = System.currentTimeMillis()
+        lastPlace?.takeIf { it.city == manual && now - it.at in 0 until PLACE_MS }?.let { return it.place }
+        val place = if (manual.isEmpty()) ipPlace() else geocodeQueries(manual).firstNotNullOfOrNull(::geocode)
+        if (place != null) lastPlace = FoundPlace(manual, now, place)
+        return place
     }
 
     private fun geocode(name: String): Place? {

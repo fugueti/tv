@@ -63,6 +63,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
+import app.fugueti.launcher.tv.system.PluginWallpapers
+import app.fugueti.launcher.tv.ui.home.requesterOf
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -200,11 +203,17 @@ fun SettingsPanel(
     var layoutPreview by remember { mutableStateOf(state.settings.clockLayout) }
     // Backup files in Download/Fugueti, read again after each new backup.
     val context = LocalContext.current
+    val resources = LocalResources.current
     val scope = rememberCoroutineScope()
     var backupTick by remember { mutableIntStateOf(0) }
     var backups by remember { mutableStateOf<List<SettingsBackup.Entry>>(emptyList()) }
     LaunchedEffect(route == SettingsRoute.Backup, backupTick) {
         if (route == SettingsRoute.Backup) backups = SettingsBackup.list(context)
+    }
+
+    var plugins by remember { mutableStateOf<List<PluginWallpapers.Provider>>(emptyList()) }
+    LaunchedEffect(route == SettingsRoute.Wallpaper) {
+        if (route == SettingsRoute.Wallpaper) plugins = system.wallpaperPlugins()
     }
 
     // In Donate the QR fills the free area: an opaque backdrop keeps the home screen from competing with it.
@@ -259,7 +268,7 @@ fun SettingsPanel(
                         SettingsRoute.Main -> mainItems(onNavigate) { firstFocus.tryFocus() }
                         SettingsRoute.Apps -> appsItems(state, viewModel)
                         is SettingsRoute.FolderApps -> folderAppsItems(route.id, state, viewModel)
-                        SettingsRoute.Wallpaper -> wallpaperItems(state, viewModel, system, onNavigate, onPickWallpaper)
+                        SettingsRoute.Wallpaper -> wallpaperItems(state, viewModel, system, plugins, onNavigate, onPickWallpaper)
                         SettingsRoute.Colors -> colorItems(state, viewModel, colorFocus, { colorFocus = it }, onNavigate)
                         SettingsRoute.Hex -> item { HexEditor(state.settings.wallpaperColor, viewModel::setWallpaperColor, onBack) }
                         SettingsRoute.Rows -> rowsItems(state, viewModel, onNavigate, onRequestChannels)
@@ -287,7 +296,7 @@ fun SettingsPanel(
                         SettingsRoute.Backup -> backupItems(backups, onNavigate) {
                             scope.launch {
                                 val name = SettingsBackup.save(context, viewModel.prefs)
-                                Toast.makeText(context, if (name != null) context.getString(R.string.backup_saved, name) else context.getString(R.string.backup_failed), Toast.LENGTH_LONG).show()
+                                Toast.makeText(context, if (name != null) resources.getString(R.string.backup_saved, name) else resources.getString(R.string.backup_failed), Toast.LENGTH_LONG).show()
                                 backupTick++
                             }
                         }
@@ -686,7 +695,7 @@ private fun RowOrderEditor(state: HomeUiState, viewModel: HomeViewModel) {
                 headlineContent = { Text(titles[k].orEmpty(), maxLines = 1) },
                 supportingContent = { Text(stringResource(R.string.topbar_position_value, i + 1, order.size)) },
                 trailingContent = { if (isPicked) Text("▲▼", fontSize = 18.sp) },
-                modifier = Modifier.focusRequester(focus.getOrPut(k) { FocusRequester() }).onPreviewKeyEvent { e ->
+                modifier = Modifier.focusRequester(focus.requesterOf(k)).onPreviewKeyEvent { e ->
                     if (!isPicked) return@onPreviewKeyEvent false
                     val down = e.type == KeyEventType.KeyDown
                     when (e.key) {
@@ -769,6 +778,7 @@ private fun LazyListScope.wallpaperItems(
     state: HomeUiState,
     viewModel: HomeViewModel,
     system: SystemActions,
+    providers: List<PluginWallpapers.Provider>,
     onNavigate: (SettingsRoute) -> Unit,
     onPickWallpaper: () -> Unit,
 ) {
@@ -794,7 +804,6 @@ private fun LazyListScope.wallpaperItems(
     }
     // Projectivy wallpaper plugins (Sofadrop...), one row each; the check is on the one in use
     // (the saved choice, or the first plugin for a setting saved before there was a choice).
-    val providers = system.wallpaperPlugins()
     val active = if (s.wallpaperBase != WallpaperBase.PLUGIN) null
     else if (s.wallpaperPlugin == null) providers.firstOrNull()
     else providers.firstOrNull { it.component.flattenToString() == s.wallpaperPlugin }
@@ -1349,7 +1358,7 @@ private fun QrView(route: SettingsRoute.Qr) {
     }
 }
 
-// --- Itens ---------------------------------------------------------------------------------------
+// --- Items ---------------------------------------------------------------------------------------
 
 @Composable
 internal fun SettingRow(

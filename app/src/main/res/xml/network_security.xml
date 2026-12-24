@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    Posters come from other apps' channels, and an app may publish them over http (e.g. from a media
+    server at home). Android 9+ blocks http by default: the card then shows only its title. Only
+    pictures are read that way; the services Fugueti itself uses stay https only.
+-->
+<network-security-config xmlns:tools="http://schemas.android.com/tools">
+    <base-config cleartextTrafficPermitted="true" tools:ignore="InsecureBaseConfiguration" />
+    <domain-config cleartextTrafficPermitted="false">
+        <domain includeSubdomains="true">github.com</domain>
+        <domain includeSubdomains="true">githubusercontent.com</domain>
+        <domain includeSubdomains="true">fugueti.app</domain>
+        <domain includeSubdomains="true">open-meteo.com</domain>
+        <domain includeSubdomains="true">ipwho.is</domain>
+        <domain includeSubdomains="true">strem.io</domain>
+    </domain-config>
+</network-security-config>
