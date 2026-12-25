@@ -85,7 +85,7 @@ class SystemActions(private val context: Context) {
     }
 
     /**
-     * Wi-Fi, Bluetooth, Sound or Picture in the TV settings; Settings home when the TV has no such page.
+     * Wi-Fi, Bluetooth, Sound, Picture or All apps in the TV settings; Settings home when the TV has no such page.
      * TV Settings has no Bluetooth page (its pairing screen answers CONNECT_INPUT) and no public
      * Display page: Google TV keeps it with sound (DisplaySoundActivity); Sony's Picture menu is not
      * reachable as AOSP pages: Sony and TCL get their own menus.
@@ -110,6 +110,11 @@ class SystemActions(private val context: Context) {
                 Intent(Intent.ACTION_MAIN).setClassName(TV_SETTINGS, "$TV_SETTINGS.device.displaysound.DisplaySoundActivity"),
                 )
             }
+            // Every installed app, sideloaded ones included, without adding them to the home screen.
+            app.fugueti.launcher.tv.data.TopBarItem.ALL_APPS -> listOf(
+                Intent(Settings.ACTION_MANAGE_ALL_APPLICATIONS_SETTINGS),
+                Intent(Settings.ACTION_MANAGE_APPLICATIONS_SETTINGS),
+            )
             else -> return
         }
         if (!startFirstResolvable(*(pages + Intent(Settings.ACTION_SETTINGS)).toTypedArray())) toast(R.string.unavailable)

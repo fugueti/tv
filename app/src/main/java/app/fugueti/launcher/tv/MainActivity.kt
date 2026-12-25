@@ -99,7 +99,7 @@ class MainActivity : ComponentActivity() {
                     }
                     androidx.compose.runtime.SideEffect {
                         imageLoader.useOverrides(state.settings.appIcons)
-                        imageLoader.useBannerColumns(state.settings.appSize.bannerColumns)
+                        imageLoader.useBannerColumns(app.fugueti.launcher.tv.data.appGrid(app.fugueti.launcher.tv.data.AppStyle.BANNER, state.settings.appScale, resources.configuration.screenWidthDp - 96f).imageColumns)
                     }
                     HomeScreen(
                         state = state,

@@ -186,7 +186,7 @@ class LauncherPrefs(context: Context) {
         it[TOPBAR_CLOCK_LEFT] = layout.clockLeft
     }
 
-    suspend fun resetTopBar() = edit { listOf(TOPBAR_PILLS, TOPBAR_SHORTCUTS, TOPBAR_HIDDEN, TOPBAR_SIZE, TOPBAR_OPACITY, TOPBAR_TINT, TOPBAR_CLOCK_LEFT).forEach { k -> it.remove(k) } }
+    suspend fun resetTopBar() = edit { listOf(TOPBAR_PILLS, TOPBAR_SHORTCUTS, TOPBAR_HIDDEN, TOPBAR_SIZE, TOPBAR_OPACITY, TOPBAR_TINT).forEach { k -> it.remove(k) } }
 
     suspend fun setWallpaperPlugin(component: String) = edit {
         it[WALLPAPER_PLUGIN] = component
@@ -300,15 +300,34 @@ class LauncherPrefs(context: Context) {
     suspend fun setFeaturedRight(right: Boolean) = edit { it[FEATURED_RIGHT] = right }
     suspend fun setSuggestionsFirst(first: Boolean) = edit { it[SUGGESTIONS_FIRST] = first }
     suspend fun setCardTitles(on: Boolean) = edit { it[CARD_TITLES] = on }
+    suspend fun setCardSize(percent: Int) = edit { it[CARD_SIZE] = percent }
+    suspend fun setPosterSize(percent: Int) = edit { it[POSTER_SIZE] = percent }
+    suspend fun setRowSpacing(percent: Int) = edit { it[ROW_SPACING] = percent }
+    suspend fun setAppRowSpacing(percent: Int) = edit { it[APP_ROW_SPACING] = percent }
+    suspend fun setTextScale(percent: Int) = edit { it[TEXT_SCALE] = percent }
+    suspend fun setRowTitles(shown: Boolean) = edit { it[ROW_TITLES] = shown }
+    suspend fun setDimUnfocused(on: Boolean) = edit { it[DIM_UNFOCUSED] = on }
+    suspend fun setAppsShown(shown: Boolean) = edit { it[APPS_SHOWN] = shown }
+    suspend fun setAppsOneLine(on: Boolean) = edit { it[APPS_ONE_LINE] = on }
     suspend fun setInputTiles(on: Boolean) = edit { it[INPUT_TILES] = on }
 
     suspend fun setRowsShown(shown: Boolean) = edit { it[ROWS_SHOWN] = shown }
-    /** Brings every dismissed series back to the spotlight. */
     /** Suggestions back to install defaults: switches, Spotlight dismissals, rows' order and sources. */
     suspend fun resetSuggestions() = edit {
-        listOf(ROWS_ENABLED, ROWS_SHOWN, SUGGESTIONS_FIRST, CARD_TITLES, FEATURED_ENABLED, FEATURED_COUNT, FEATURED_RIGHT, FEATURED_DISMISSED, ROW_ORDER, REMOVED_ROWS).forEach { k -> it.remove(k) }
+        listOf(ROWS_ENABLED, ROWS_SHOWN, SUGGESTIONS_FIRST, CARD_TITLES, CARD_TRANSPARENCY, CARD_SIZE, POSTER_SIZE, ROW_SPACING, FEATURED_ENABLED, FEATURED_COUNT, FEATURED_RIGHT, FEATURED_DISMISSED, ROW_ORDER, REMOVED_ROWS).forEach { k -> it.remove(k) }
     }
 
+    /** The apps' look and the grid's extras; which apps show, their order, folders and own icons stay. */
+    suspend fun resetApps() = edit {
+        listOf(APPS_SHOWN, APP_STYLE, APP_SIZE, APP_SCALE, APPS_ONE_LINE, APP_ROW_SPACING, APP_TRANSPARENCY, APP_NAMES, ICON_PACK, ADD_TILE, INPUT_TILES, LEFT_EDGE, RIGHT_EDGE).forEach { k -> it.remove(k) }
+    }
+
+    /** Clock and weather, with the clock's side and the location. */
+    suspend fun resetClock() = edit {
+        listOf(TOPBAR_CLOCK_LEFT, CLOCK_LAYOUT, CLOCK_WEIGHT, CLOCK_SIZE, CLOCK_DATE, CLOCK_FORMAT, CLOCK_SEPARATOR, WEATHER_ENABLED, WEATHER_IMPERIAL, WIND_UNIT, WEATHER_CITY).forEach { k -> it.remove(k) }
+    }
+
+    /** Brings every dismissed series back to the spotlight. */
     suspend fun restoreFeatured() = edit { it.remove(FEATURED_DISMISSED) }
     /** Clears [keys] from the spotlight for [DISMISS_DAYS] days ("key|epochDay"; expired entries dropped). */
     suspend fun dismissFeatured(keys: Collection<String>) = edit {
@@ -319,9 +338,14 @@ class LauncherPrefs(context: Context) {
         }
         it[FEATURED_DISMISSED] = (kept + keys.map { k -> "$k|$today" }).toSet()
     }
-    suspend fun setAppStyle(style: AppStyle) = edit { it[APP_STYLE] = style.name }
+    suspend fun setAppStyle(style: AppStyle) = edit {
+        // A size from before the percentage depends on the style it was chosen for: settled now, all styles share it.
+        if (it[APP_SCALE] == null) it[APP_SCALE] = legacyAppScale(it[APP_SIZE], enumOr(it[APP_STYLE], AppStyle.BANNER))
+        it[APP_STYLE] = style.name
+    }
     suspend fun setAppTransparency(value: AppTransparency) = edit { it[APP_TRANSPARENCY] = value.name }
-    suspend fun setAppSize(size: AppSize) = edit { it[APP_SIZE] = size.name }
+    suspend fun setCardTransparency(value: AppTransparency) = edit { it[CARD_TRANSPARENCY] = value.name }
+    suspend fun setAppScale(percent: Int) = edit { it[APP_SCALE] = percent }
     suspend fun setAppNames(names: AppNames) = edit { it[APP_NAMES] = names.name }
     /** Drops icon choices (and picked pictures) of apps no longer on the TV. */
     suspend fun pruneAppIcons() {
@@ -388,7 +412,10 @@ private val LOCAL_KEYS = setOf("profile_account", "restored_id")
 private val RESTORED_ID = stringPreferencesKey("restored_id")
 private val APP_STYLE = stringPreferencesKey("app_style")
 private val APP_TRANSPARENCY = stringPreferencesKey("app_transparency")
+private val CARD_TRANSPARENCY = stringPreferencesKey("card_transparency")
+/** Up to 1.0.8: Small, Medium or Large. Only read ([legacyAppScale]). */
 private val APP_SIZE = stringPreferencesKey("app_size")
+private val APP_SCALE = intPreferencesKey("app_scale")
 private val APP_NAMES = stringPreferencesKey("app_names")
 private val ICON_PACK = stringPreferencesKey("icon_pack")
 private val APP_ICONS = stringSetPreferencesKey("app_icons")
@@ -401,6 +428,15 @@ private val FEATURED_RIGHT = booleanPreferencesKey("featured_right")
 private val FEATURED_DISMISSED = stringSetPreferencesKey("featured_dismissed")
 private val SUGGESTIONS_FIRST = booleanPreferencesKey("suggestions_first")
 private val CARD_TITLES = booleanPreferencesKey("card_titles")
+private val CARD_SIZE = intPreferencesKey("card_size")
+private val POSTER_SIZE = intPreferencesKey("poster_size")
+private val ROW_SPACING = intPreferencesKey("row_spacing")
+private val APP_ROW_SPACING = intPreferencesKey("app_row_spacing")
+private val TEXT_SCALE = intPreferencesKey("text_scale")
+private val ROW_TITLES = booleanPreferencesKey("row_titles")
+private val DIM_UNFOCUSED = booleanPreferencesKey("dim_unfocused")
+private val APPS_SHOWN = booleanPreferencesKey("apps_shown")
+private val APPS_ONE_LINE = booleanPreferencesKey("apps_one_line")
 private val INPUT_TILES = booleanPreferencesKey("input_tiles")
 private val ROWS_SHOWN = booleanPreferencesKey("rows_shown")
 private val CUSTOM_VERSION = longPreferencesKey("wallpaper_custom_version")
@@ -473,7 +509,7 @@ internal fun readSettings(p: Preferences): LauncherSettings {
         profileAccount = p[PROFILE_ACCOUNT],
         appStyle = enumOr(p[APP_STYLE], defaults.appStyle),
         appTransparency = enumOr(p[APP_TRANSPARENCY], defaults.appTransparency),
-        appSize = enumOr(p[APP_SIZE], defaults.appSize),
+        appScale = p[APP_SCALE]?.coerceIn(APP_PERCENTS) ?: legacyAppScale(p[APP_SIZE], enumOr(p[APP_STYLE], defaults.appStyle)),
         appNames = enumOr(p[APP_NAMES], defaults.appNames),
         iconPack = p[ICON_PACK],
         appIcons = p[APP_ICONS].orEmpty().mapNotNull { e -> e.split('|', limit = 2).takeIf { it.size == 2 }?.let { it[0] to it[1] } }.toMap(),
@@ -486,6 +522,16 @@ internal fun readSettings(p: Preferences): LauncherSettings {
         featuredDismissed = activeDismissed(p[FEATURED_DISMISSED].orEmpty(), java.time.LocalDate.now().toEpochDay()),
         suggestionsFirst = p[SUGGESTIONS_FIRST] ?: defaults.suggestionsFirst,
         cardTitles = p[CARD_TITLES] ?: defaults.cardTitles,
+        cardTransparency = enumOr(p[CARD_TRANSPARENCY], defaults.cardTransparency),
+        cardSize = p[CARD_SIZE]?.coerceIn(ROW_PERCENTS) ?: defaults.cardSize,
+        posterSize = p[POSTER_SIZE]?.coerceIn(ROW_PERCENTS) ?: defaults.posterSize,
+        rowSpacing = p[ROW_SPACING]?.coerceIn(ROW_PERCENTS) ?: defaults.rowSpacing,
+        textScale = p[TEXT_SCALE]?.coerceIn(TEXT_PERCENTS) ?: defaults.textScale,
+        rowTitles = p[ROW_TITLES] ?: defaults.rowTitles,
+        dimUnfocused = p[DIM_UNFOCUSED] ?: defaults.dimUnfocused,
+        appsShown = p[APPS_SHOWN] ?: defaults.appsShown,
+        appsOneLine = p[APPS_ONE_LINE] ?: defaults.appsOneLine,
+        appRowSpacing = p[APP_ROW_SPACING]?.coerceIn(ROW_PERCENTS) ?: defaults.appRowSpacing,
         inputTiles = p[INPUT_TILES] ?: defaults.inputTiles,
         folders = decodeFolders(p[FOLDERS]),
         rowsShown = p[ROWS_SHOWN] ?: defaults.rowsShown,

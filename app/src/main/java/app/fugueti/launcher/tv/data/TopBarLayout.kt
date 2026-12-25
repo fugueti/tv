@@ -2,7 +2,7 @@ package app.fugueti.launcher.tv.data
 
 /** What the top bar can show. Fugueti always stays: it is the way into these settings. */
 enum class TopBarItem {
-    PROFILE, INPUTS, SLEEP, SCREENSAVER, WIFI, BLUETOOTH, SOUND, DISPLAY, FUGUETI, SETTINGS, SEARCH, OPEN_TITLE;
+    PROFILE, INPUTS, SLEEP, SCREENSAVER, WIFI, BLUETOOTH, SOUND, DISPLAY, ALL_APPS, FUGUETI, SETTINGS, SEARCH, OPEN_TITLE;
 
     val canHide: Boolean get() = this != FUGUETI
 }
@@ -11,7 +11,7 @@ enum class TopBarItem {
 enum class TopBarPill(val items: List<TopBarItem>) {
     PROFILE(listOf(TopBarItem.PROFILE)),
     SHORTCUTS(listOf(TopBarItem.INPUTS, TopBarItem.SLEEP, TopBarItem.SCREENSAVER, TopBarItem.WIFI, TopBarItem.BLUETOOTH,
-        TopBarItem.SOUND, TopBarItem.DISPLAY, TopBarItem.FUGUETI, TopBarItem.SETTINGS)),
+        TopBarItem.SOUND, TopBarItem.DISPLAY, TopBarItem.ALL_APPS, TopBarItem.FUGUETI, TopBarItem.SETTINGS)),
     SEARCH(listOf(TopBarItem.SEARCH)),
     OPEN_TITLE(listOf(TopBarItem.OPEN_TITLE));
 
@@ -64,19 +64,22 @@ data class TopBarLayout(
     val scale: Float get() = SIZES[size.coerceIn(SIZES.indices)]
     val alpha: Float get() = OPACITIES[opacity.coerceIn(OPACITIES.indices)]
 
-    /** Next size / opacity, wrapping around (settings rows cycle on OK, like the clock style). */
-    fun nextSize() = copy(size = (size + 1) % SIZES.size)
-    fun nextOpacity() = copy(opacity = (opacity + 1) % OPACITIES.size)
+    /** Whether [entry] of the shortcuts pill is on; pinned apps always are. */
+    fun isEntryShown(entry: String): Boolean = itemOf(entry)?.let(::isShown) ?: true
 
-    /** 1-based position of [item] (null: the shortcuts pill) among its siblings, and their count. */
-    fun position(item: TopBarItem?): Pair<Int, Int> =
-        if (item != null && item in shortcuts) shortcuts.indexOf(item) + 1 to shortcuts.size
-        else pills.indexOf(item?.let(TopBarPill::of) ?: TopBarPill.SHORTCUTS) + 1 to pills.size
+    /** The shortcuts pill as its editor lists it: what is shown, in the bar's order, then the hidden ones. */
+    fun editOrder(appInstalled: (String) -> Boolean): List<String> =
+        entries.filter { !it.startsWith(APP) || appInstalled(it.removePrefix(APP)) }.partition(::isEntryShown).let { (on, off) -> on + off }
 
-    /** Moves [item] (null: the shortcuts pill) one step right; from the last place back to the first. */
-    fun nextPosition(item: TopBarItem?): TopBarLayout =
-        if (item != null && item in shortcuts) copy(entries = entries.cycled(item.name))
-        else copy(pills = pills.cycled(item?.let(TopBarPill::of) ?: TopBarPill.SHORTCUTS))
+    /** The editor's [order] and what is on in it. An app turned off is unpinned; pinned ones it does not list stay, last. */
+    fun edited(order: List<String>, on: Set<String>): TopBarLayout {
+        val listed = order.mapNotNull(::itemOf)
+        val off = listed.filter { it.canHide && it.name !in on }
+        return copy(
+            entries = order.filter { !it.startsWith(APP) || it in on } + entries.filter { it.startsWith(APP) && it !in order },
+            hidden = hidden - listed.toSet() + off,
+        )
+    }
 
     /**
      * Moves [item] one place left (-1) or right (+1) among the entries [visible] says are on screen,
@@ -109,7 +112,7 @@ data class TopBarLayout(
         private fun itemOf(key: String): TopBarItem? =
             if (key.startsWith(APP)) null else runCatching { TopBarItem.valueOf(key) }.getOrNull()?.takeIf { it in TopBarPill.SHORTCUTS.items }
         /** Opt-in shortcuts: off until the user turns them on. */
-        val DEFAULT_HIDDEN = setOf(TopBarItem.SCREENSAVER, TopBarItem.WIFI, TopBarItem.BLUETOOTH, TopBarItem.SOUND, TopBarItem.DISPLAY)
+        val DEFAULT_HIDDEN = setOf(TopBarItem.SCREENSAVER, TopBarItem.WIFI, TopBarItem.BLUETOOTH, TopBarItem.SOUND, TopBarItem.DISPLAY, TopBarItem.ALL_APPS)
 
         /** From the saved names; unknown names dropped, missing ones added back in default order. */
         fun decode(
@@ -154,12 +157,6 @@ data class TopBarLayout(
             if (from < 0) return this
             val to = (if (delta < 0) (from - 1 downTo 0) else (from + 1 until size)).firstOrNull { shown(this[it]) } ?: return this
             return toMutableList().apply { add(to, removeAt(from)) }
-        }
-
-        private fun <T> List<T>.cycled(x: T): List<T> {
-            val from = indexOf(x)
-            if (from < 0) return this
-            return toMutableList().apply { add((from + 1) % size, removeAt(from)) }
         }
     }
 }

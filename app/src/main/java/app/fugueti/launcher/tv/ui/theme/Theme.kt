@@ -14,9 +14,10 @@ import androidx.tv.material3.darkColorScheme
 import app.fugueti.launcher.tv.R
 
 // Palette from the Fugueti logo (fugueti-launcher art/icon): ink outline, teal window, orange
-// exhaust. On the dark TV UI the accent is a light tint of the window teal; neutrals carry the ink hue.
-/** Rocket outline; text on light surfaces. */
-val FuguetiInk = Color(0xFF0B2E40)
+// exhaust. On the dark TV UI the accent is a light tint of the window teal; the neutrals have no hue, so they
+// go with any wallpaper.
+/** Text on light surfaces. */
+val FuguetiInk = Color(0xFF1A1A1A)
 /** Rocket window. On dark backgrounds use [FuguetiTealLight]; this one on light surfaces. */
 val FuguetiTeal = Color(0xFF00838F)
 /** Accent (Teal 300): checks, switches, selection, profile. 10:1 on the panels. */
@@ -24,11 +25,14 @@ val FuguetiTealLight = Color(0xFF5FD3DE)
 /** Exhaust glow: occasional highlights only. */
 val FuguetiFlame = Color(0xFFFF9800)
 /** Focused rows, menus and the search pill. */
-val FuguetiLight = Color(0xFFE6F1F4)
+val FuguetiLight = Color(0xFFF1F1F1)
 val FuguetiBackground = Color(0xFF060F18)
-val FuguetiPanel = Color(0xFF13212E)
-val FuguetiCard = Color(0xFF1C2E3E)
-val FuguetiBorder = Color(0xFF2A3F52)
+/** Dialogs. */
+val FuguetiPanel = Color(0xFF1E1E1E)
+/** Keys, tiles and cards without a picture. */
+val FuguetiCard = Color(0xFF262626)
+/** [FuguetiCard] with the focus, where the white border shows it. */
+val FuguetiBorder = Color(0xFF3A3A3A)
 
 private val ColorScheme = darkColorScheme(
     primary = FuguetiTealLight,
@@ -40,7 +44,7 @@ private val ColorScheme = darkColorScheme(
     surface = FuguetiPanel,
     onSurface = FuguetiLight,
     surfaceVariant = FuguetiCard,
-    onSurfaceVariant = Color(0xFF8FA6B6),
+    onSurfaceVariant = Color(0xFFA6A6A6),
     inverseSurface = FuguetiLight,
     inverseOnSurface = FuguetiInk,
     border = FuguetiBorder,

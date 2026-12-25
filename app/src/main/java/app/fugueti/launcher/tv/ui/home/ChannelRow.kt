@@ -1,6 +1,8 @@
 package app.fugueti.launcher.tv.ui.home
 
+import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.foundation.focusGroup
+import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -9,6 +11,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
@@ -45,20 +48,27 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.foundation.background
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.tv.material3.MaterialTheme
+import app.fugueti.launcher.tv.ui.theme.FuguetiCard
 import app.fugueti.launcher.tv.ui.components.FocusCard
 import androidx.tv.material3.Text
 import app.fugueti.launcher.tv.data.TvProgram
 import app.fugueti.launcher.tv.data.TvRow
 import coil3.compose.AsyncImage
 
-private val CardHeight = 112.dp
+/** At 100% (Fugueti > Suggestions > Look > Banner size, Poster size). */
+internal val CardHeight = 112.dp
 private val RowBleed = 40.dp
+/** Narrowest title under a focused card. */
+private val TitleMin = 120.dp
+/** The screen's edge a title keeps clear of. */
+private val TitleMargin = 48.dp
 
 /** Measures the child [amount] wider on each side and shifts it left so it extends into the margin. */
 private fun Modifier.bleedHorizontally(amount: Dp): Modifier = layout { measurable, constraints ->
@@ -109,11 +119,18 @@ fun ChannelRow(
     menuActions: (TvProgram) -> List<MenuAction>,
     onMoveRow: (Int) -> Unit,
     onDropRow: () -> Unit,
-    /** Title of the focused card under the row (Fugueti > Suggestions > Rows > Card titles). */
+    /** Title of the focused card under the row (Fugueti > Suggestions > Look > Labels). */
     showTitle: Boolean = true,
-    /** Holding ◀ on the first card opens Move / Hide beside the row (like Sony's home, but not on a simple press). */
+    /** The row's own title above it (Fugueti > Text & focus > Row titles). */
+    rowTitle: Boolean = true,
+    /** Card size: 1 is [CardHeight]. */
+    cardScale: Float = 1f,
+    /** Opacity of the cards without the focus (Fugueti > Suggestions > Look > Card transparency). */
+    restAlpha: Float = 1f,
+    /** Holding ◀ on the first card opens the quick menu beside the row (like Sony's home, but not on a simple press). */
     onStartMove: () -> Unit = {},
     onHideRow: () -> Unit = {},
+    onSettings: () -> Unit = {},
     /** Adds Hide to each card's menu (Continue watching): the card goes away and focus moves to its neighbor. */
     onHideProgram: ((TvProgram) -> Unit)? = null,
     rowFocus: RowFocus,
@@ -149,8 +166,6 @@ fun ChannelRow(
         (if (target == 0) firstCard else cardFocus[row.programs[target].id]).tryFocus()
     }
     var edgeOpen by remember { mutableStateOf(false) }
-    val moveButton = remember { FocusRequester() }
-    LaunchedEffect(edgeOpen) { if (edgeOpen) runCatching { moveButton.requestFocus() } }
     LaunchedEffect(moving) { if (moving) runCatching { firstCard.requestFocus() } }
     val bringIntoView = remember { BringIntoViewRequester() }
     LaunchedEffect(moving, index) { if (moving) bringIntoView.bringIntoView() }
@@ -160,25 +175,29 @@ fun ChannelRow(
     LaunchedEffect(rowFocused, showTitle) { if (rowFocused && showTitle) bringIntoView.bringIntoView() }
 
     Column(Modifier.bringsRow(rowScroll, index).bringIntoViewRequester(bringIntoView).onFocusChanged { rowFocused = it.hasFocus }, verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Text(
+        // Always while the row moves: it tells which one it is.
+        if (rowTitle || moving) Text(
             modifier = titleModifier,
             text = row.title,
-            fontSize = 15.sp,
-            color = if (moving) MaterialTheme.colorScheme.primary else Color.White.copy(alpha = 0.72f),
+            style = homeTextStyle(15),
+            color = if (moving) MaterialTheme.colorScheme.primary else HomeTitleColor,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
         // The row bleeds into the side margin so the focused card's zoom is not clipped at the
         // ends; contentPadding keeps the cards aligned with the title.
-        androidx.compose.foundation.layout.Row(verticalAlignment = Alignment.CenterVertically) {
-        if (edgeOpen) RowEdgeActions(
-            moveFocus = moveButton,
-            onMove = { firstCard.tryFocus(); edgeOpen = false; onStartMove() },
-            // From the first card, focus then steps to the neighboring row.
-            onHide = { firstCard.tryFocus(); edgeOpen = false; onHideRow() },
+        androidx.compose.foundation.layout.Row {
+        if (edgeOpen) QuickMenu(
+            listOf(
+                // From the first card, focus then steps to the neighboring row.
+                QuickAction(app.fugueti.launcher.tv.R.drawable.ic_menu_hide, app.fugueti.launcher.tv.R.string.menu_hide) { firstCard.tryFocus(); edgeOpen = false; onHideRow() },
+                QuickAction(app.fugueti.launcher.tv.R.drawable.ic_settings, app.fugueti.launcher.tv.R.string.home_settings) { firstCard.tryFocus(); edgeOpen = false; onSettings() },
+                QuickAction(app.fugueti.launcher.tv.R.drawable.ic_menu_move_row, app.fugueti.launcher.tv.R.string.menu_move) { firstCard.tryFocus(); edgeOpen = false; onStartMove() },
+            ),
             onClose = { firstCard.tryFocus(); edgeOpen = false },
-            // Up or Down left the buttons: focus is already where it should be.
             onLeave = { edgeOpen = false },
+            // Level with the middle of the cards.
+            modifier = Modifier.width(quickMenuWidth(3)).padding(top = 12.dp + (CardHeight * cardScale - ButtonSize) / 2),
         )
         LazyRow(
             state = listState,
@@ -214,7 +233,7 @@ fun ChannelRow(
                                 refocusAt = i
                                 onHideProgram(program)
                             } else scope.launch {
-                                // The whole row goes away: step out of it first, as Remove row does.
+                                // The whole row goes away: step out of it first, as Hide row does.
                                 withFrameNanos { }
                                 withFrameNanos { }
                                 if (!focusManager.moveFocus(FocusDirection.Up)) focusManager.moveFocus(FocusDirection.Down)
@@ -225,6 +244,8 @@ fun ChannelRow(
                     onMoveRow = onMoveRow,
                     onDropRow = onDropRow,
                     showTitle = showTitle,
+                    cardScale = cardScale,
+                    restAlpha = restAlpha,
                     focusRequester = if (i == 0) firstCard else cardFocus.requesterOf(program.id),
                     onLeftEdge = if (i == 0) ({ edgeOpen = true }) else null,
                     onBefore = onBefore,
@@ -253,6 +274,8 @@ private fun ProgramCard(
     onMoveRow: (Int) -> Unit,
     onDropRow: () -> Unit,
     showTitle: Boolean,
+    cardScale: Float,
+    restAlpha: Float,
     focusRequester: FocusRequester?,
     /** First card only: ◀ held. */
     onLeftEdge: (() -> Unit)?,
@@ -265,7 +288,8 @@ private fun ProgramCard(
     val focus = focusRequester ?: remember { FocusRequester() }
     val rtl = androidx.compose.ui.platform.LocalLayoutDirection.current == androidx.compose.ui.unit.LayoutDirection.Rtl
     var focused by remember { mutableStateOf(false) }
-    val width = (CardHeight * program.aspectRatio).coerceIn(72.dp, 240.dp)
+    val height = CardHeight * cardScale
+    val width = (CardHeight * program.aspectRatio).coerceIn(72.dp, 240.dp) * cardScale
     // Plain holder (not state): written on every layout pass while scrolling, read only when the menu opens.
     val coords = remember { arrayOfNulls<LayoutCoordinates>(1) }
     // Plain holder too: ◀ went down on this card and is still held.
@@ -275,24 +299,25 @@ private fun ProgramCard(
     // posters arriving) causes no recomposition. The card's own color is the background.
     var failed by remember(program.imageUri) { mutableStateOf(program.imageUri.isNullOrBlank()) }
     val poster: @Composable () -> Unit = {
-            Box(Modifier.fillMaxSize()) {
+            Box(Modifier.fillMaxSize().then(if (failed && restAlpha < 1f) Modifier.background(FuguetiCard) else Modifier)) {
                 if (failed) Text(
                     text = program.title,
                     fontSize = 12.sp,
                     color = Color.White,
                     textAlign = TextAlign.Center,
-                    maxLines = 3,
+                    maxLines = ((height - 12.dp) / 24.dp).toInt().coerceIn(1, 3),
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.align(Alignment.Center).padding(6.dp),
                 )
                 if (!program.imageUri.isNullOrBlank()) {
-                    AsyncImage(
+                    // Decoded for the card's size: a new size asks for the image again, or it would be blurry.
+                    key(cardScale) { AsyncImage(
                         model = program.imageUri,
                         contentDescription = program.title,
                         contentScale = ContentScale.Crop,
                         onError = { failed = true },
                         modifier = Modifier.fillMaxSize(),
-                    )
+                    ) }
                 }
             }
     }
@@ -303,7 +328,7 @@ private fun ProgramCard(
             onLongClick = { if (!rowMoving) onOpenMenu() },
             modifier = Modifier
                 .width(width)
-                .height(CardHeight)
+                .height(height)
                 .focusRequester(focus)
                 .onGloballyPositioned { coords[0] = it }
                 .onFocusChanged {
@@ -321,7 +346,7 @@ private fun ProgramCard(
                             return@onPreviewKeyEvent true
                         }
                         if (onLeftEdge == null || event.key != start) return@onPreviewKeyEvent false
-                        // On release, so holding can open Move / Hide instead.
+                        // On release, so holding can open the quick menu instead.
                         if (event.type != KeyEventType.KeyDown) {
                             if (startPressed[0]) { startPressed[0] = false; onBefore() }
                         }
@@ -346,7 +371,9 @@ private fun ProgramCard(
             focusedScale = 1.1f,
             borderWidth = 3.dp,
             borderColor = if (rowMoving) MaterialTheme.colorScheme.primary else Color.White,
-            containerColor = Color(0xFF1C2E3E),
+            // See-through: under the poster the card's color would show as well, so only a card without one has it.
+            containerColor = if (restAlpha < 1f) Color.Transparent else FuguetiCard,
+            restAlpha = restAlpha,
         ) {
             poster()
         }
@@ -368,75 +395,39 @@ private fun ProgramCard(
         if (showTitle) Text(
             // Not while its menu is open: the menu shows the title right there.
             text = if (focused && !menuOpen) program.title else "",
-            fontSize = 15.sp,
+            style = homeTextStyle(15),
             color = Color.White,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.padding(top = 14.dp),
+            // Too long for the card (YouTube videos): it scrolls once, after a moment: each turn draws the
+            // screen nonstop (most of a core on a slow TV). A title that fits never moves.
+            // Posters and small cards are too narrow to read a title in: it takes some of the empty space beside it.
+            modifier = Modifier.padding(top = 14.dp)
+                .besideCard(maxOf(width, TitleMin * LocalHomeTextScale.current), focused).then(
+                if (focused && !menuOpen) Modifier.basicMarquee(iterations = 1, initialDelayMillis = 1_000, velocity = 40.dp) else Modifier,
+            ),
         )
     }
 }
 
-/** Hide (−) and Move (▲▼) left of the row; the focused one shows its label. Right or Back closes. */
+/**
+ * Up to [width] wide, maybe more than its card: from the card's start, moved back as far as needed to end on
+ * the screen. Only the [shown] one looks at where it is: the rest are empty.
+ */
 @Composable
-private fun RowEdgeActions(moveFocus: FocusRequester, onMove: () -> Unit, onHide: () -> Unit, onClose: () -> Unit, onLeave: () -> Unit) {
-    val rtl = androidx.compose.ui.platform.LocalLayoutDirection.current == androidx.compose.ui.unit.LayoutDirection.Rtl
-    val end = if (rtl) Key.DirectionLeft else Key.DirectionRight
-    var hasFocus by remember { mutableStateOf(false) }
-    val hideFocus = remember { FocusRequester() }
-    androidx.compose.foundation.layout.Row(
-        Modifier
-            .padding(end = 24.dp)
-            .onFocusChanged { f -> if (hasFocus && !f.hasFocus) onLeave(); hasFocus = f.hasFocus }
-            // Its own group: onFocusChanged then sees both buttons, so ◀ Move → Hide does not read as leaving.
-            .focusGroup(),
-        horizontalArrangement = Arrangement.spacedBy(20.dp),
-        verticalAlignment = Alignment.Top,
-    ) {
-        EdgeButton(androidx.compose.ui.res.painterResource(app.fugueti.launcher.tv.R.drawable.ic_menu_hide),
-            androidx.compose.ui.res.stringResource(app.fugueti.launcher.tv.R.string.menu_hide), 44.dp, onHide, Modifier.focusRequester(hideFocus), end, onClose, last = false,
-            onStart = {})
-        EdgeButton(androidx.compose.ui.res.painterResource(app.fugueti.launcher.tv.R.drawable.ic_menu_move_row),
-            androidx.compose.ui.res.stringResource(app.fugueti.launcher.tv.R.string.menu_move), 64.dp, onMove, Modifier.focusRequester(moveFocus), end, onClose, last = true,
-            onStart = { runCatching { hideFocus.requestFocus() } })
-    }
-}
-
-@Composable
-private fun EdgeButton(
-    icon: androidx.compose.ui.graphics.painter.Painter, label: String, size: Dp, onClick: () -> Unit,
-    modifier: Modifier, endKey: Key, onClose: () -> Unit, last: Boolean,
-    /** ◀ from this button: Move hands focus to Hide explicitly (the grid's focus search skips it); Hide stays. */
-    onStart: () -> Unit,
-) {
-    val startKey = if (endKey == Key.DirectionRight) Key.DirectionLeft else Key.DirectionRight
-    var focused by remember { mutableStateOf(false) }
-    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Box(Modifier.height(64.dp), contentAlignment = Alignment.Center) {
-            androidx.tv.material3.Surface(
-                onClick = onClick,
-                modifier = modifier.size(size)
-                    .onFocusChanged { focused = it.isFocused }
-                    .onPreviewKeyEvent { e ->
-                        when {
-                            e.key == endKey && last -> { if (e.type == KeyEventType.KeyDown) onClose(); true }
-                            // Not the repeats of the ◀ still held that opened the buttons: they would skip Move.
-                            e.key == startKey -> { if (e.type == KeyEventType.KeyDown && e.nativeKeyEvent.repeatCount == 0) onStart(); true }
-                            e.key == Key.Back -> { if (e.type == KeyEventType.KeyUp) onClose(); true }
-                            else -> false
-                        }
-                    },
-                shape = androidx.tv.material3.ClickableSurfaceDefaults.shape(androidx.compose.foundation.shape.CircleShape),
-                colors = androidx.tv.material3.ClickableSurfaceDefaults.colors(
-                    containerColor = Color.White.copy(alpha = 0.15f), contentColor = Color.White,
-                    focusedContainerColor = Color.White, focusedContentColor = Color.Black,
-                ),
-            ) {
-                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    androidx.tv.material3.Icon(icon, contentDescription = label, modifier = Modifier.size(size * 0.5f))
-                }
-            }
+private fun Modifier.besideCard(width: Dp, shown: Boolean): Modifier {
+    val window = androidx.compose.ui.platform.LocalWindowInfo.current.containerSize.width
+    return layout { measurable, constraints ->
+        val card = constraints.maxWidth
+        // No wider than its text, so a short one stays under its card at the screen's edge.
+        val w = measurable.maxIntrinsicWidth(constraints.maxHeight).coerceIn(card, maxOf(card, width.roundToPx()))
+        val title = measurable.measure(androidx.compose.ui.unit.Constraints.fixedWidth(w))
+        val margin = TitleMargin.roundToPx()
+        layout(card, title.height) {
+            val rtl = layoutDirection == androidx.compose.ui.unit.LayoutDirection.Rtl
+            val from = if (rtl) card - w else 0
+            val left = if (shown && w > card) coordinates?.positionInWindow()?.x?.toInt() else null
+            title.place(if (left == null) from else (left + from).coerceAtMost(window - margin - w).coerceAtLeast(margin) - left, 0)
         }
-        Text(if (focused) label else "", fontSize = 14.sp, color = Color.White, maxLines = 1)
     }
 }

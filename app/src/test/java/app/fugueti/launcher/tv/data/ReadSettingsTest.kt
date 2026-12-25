@@ -28,4 +28,15 @@ class ReadSettingsTest {
         assertEquals(3, readSettings(preferencesOf(key to 0)).featuredCount)
         assertEquals(10, readSettings(preferencesOf(key to 10)).featuredCount)
     }
+
+    @Test
+    fun `card size and row spacing stay within what is offered`() {
+        fun read(key: String, value: Int) = readSettings(preferencesOf(intPreferencesKey(key) to value))
+        assertEquals(65, read("card_size", 65).cardSize)
+        assertEquals(50, read("card_size", 0).cardSize)
+        assertEquals(150, read("row_spacing", 900).rowSpacing)
+        assertEquals(50, read("app_row_spacing", 1).appRowSpacing)
+        assertEquals(150, read("text_scale", 900).textScale)
+        assertEquals(80, read("text_scale", 10).textScale)
+    }
 }

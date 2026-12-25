@@ -8,11 +8,11 @@ import android.content.ComponentName
 import android.graphics.Bitmap
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
-import androidx.compose.foundation.background
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
@@ -22,7 +22,6 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -37,10 +36,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
@@ -54,7 +51,6 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -71,7 +67,10 @@ import app.fugueti.launcher.tv.system.IconPacks
 import app.fugueti.launcher.tv.ui.components.LocalAppImageLoader
 import app.fugueti.launcher.tv.ui.home.HomeUiState
 import app.fugueti.launcher.tv.ui.home.HomeViewModel
-import app.fugueti.launcher.tv.ui.theme.FuguetiFont
+import app.fugueti.launcher.tv.ui.theme.FuguetiBorder
+import app.fugueti.launcher.tv.ui.theme.FuguetiCard
+import app.fugueti.launcher.tv.ui.theme.FuguetiInk
+import app.fugueti.launcher.tv.ui.theme.FuguetiLight
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -130,28 +129,27 @@ fun AppIconPicker(packageName: String, state: HomeUiState, viewModel: HomeViewMo
 
     // Its own focus group: the panel's "never leave" rule must apply to the whole picker, not to the grid.
     Column(Modifier.fillMaxSize().focusGroup(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(app.label, fontSize = 15.sp, color = Color.White.copy(alpha = 0.7f))
-        SettingRow(R.string.icon_pack, pack?.label ?: stringResource(R.string.icon_pack_none), enabled = packs.size > 1,
-            modifier = Modifier.focusRequester(firstFocus)) {
-            chosenIndex = (packIndex + 1) % packs.size
-        }
+        ChoiceRow(R.string.icon_pack, packs.indices.toList(), packIndex, { packs.getOrNull(it)?.label ?: stringResource(R.string.icon_pack_none) }, enabled = packs.isNotEmpty(),
+            modifier = Modifier.focusRequester(firstFocus)) { chosenIndex = it }
         if (pack == null) {
-            Text(stringResource(R.string.icon_pack_get), fontSize = 14.sp, color = Color.White.copy(alpha = 0.7f))
+            MenuNote(stringResource(R.string.icon_pack_get))
         }
         // A button until OK: moving through it with the D-pad must not open the keyboard.
         if (!editing) Box(Modifier.fillMaxWidth().focusRequester(searchButton)) { Surface(
             onClick = { editing = true },
             modifier = Modifier.fillMaxWidth(),
-            shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(8.dp)),
-            colors = ClickableSurfaceDefaults.colors(containerColor = Color.White.copy(alpha = 0.12f), focusedContainerColor = Color.White.copy(alpha = 0.9f)),
+            shape = ClickableSurfaceDefaults.shape(MenuShape),
+            colors = ClickableSurfaceDefaults.colors(containerColor = Color.White.copy(alpha = 0.12f), contentColor = Color.White, focusedContainerColor = FuguetiLight, focusedContentColor = FuguetiInk),
             scale = ClickableSurfaceDefaults.scale(focusedScale = 1f),
         ) {
-            Text(
-                text = "\u2315  " + query.ifEmpty { stringResource(R.string.icon_search) },
-                fontSize = 18.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                color = androidx.tv.material3.LocalContentColor.current.copy(alpha = if (query.isEmpty()) 0.6f else 1f),
-                modifier = Modifier.padding(14.dp),
-            )
+            Row(Modifier.padding(MenuInset), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Icon(painterResource(R.drawable.ic_search), contentDescription = null, modifier = Modifier.size(20.dp))
+                Text(
+                    query.ifEmpty { stringResource(R.string.icon_search) },
+                    fontSize = 18.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    color = androidx.tv.material3.LocalContentColor.current.copy(alpha = if (query.isEmpty()) 0.6f else 1f),
+                )
+            }
         } } else {
             val field = remember { FocusRequester() }
             val done = { keyboard?.hide(); editing = false }
@@ -159,7 +157,7 @@ fun AppIconPicker(packageName: String, state: HomeUiState, viewModel: HomeViewMo
                 value = query,
                 onValueChange = { query = it },
                 singleLine = true,
-                textStyle = TextStyle(fontFamily = FuguetiFont, color = Color.White, fontSize = 18.sp),
+                textStyle = MenuFieldStyle,
                 cursorBrush = SolidColor(Color.White),
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                 keyboardActions = KeyboardActions(onSearch = { done() }),
@@ -169,7 +167,7 @@ fun AppIconPicker(packageName: String, state: HomeUiState, viewModel: HomeViewMo
                         toGrid = it.key == Key.DirectionDown
                         done(); true
                     } else false
-                }.focusRequester(field).fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(Color.White.copy(alpha = 0.2f)).padding(14.dp),
+                }.focusRequester(field).menuField(),
             )
             androidx.compose.runtime.LaunchedEffect(Unit) { field.requestFocus(); keyboard?.show() }
         }
@@ -231,7 +229,7 @@ fun AppIconPicker(packageName: String, state: HomeUiState, viewModel: HomeViewMo
                     }
                 }
                 if (names.isEmpty()) item(span = { GridItemSpan(4) }) {
-                    Text(stringResource(R.string.icon_none_found), fontSize = 14.sp, color = Color.White.copy(alpha = 0.7f))
+                    MenuNote(stringResource(R.string.icon_none_found))
                 }
             }
         }
@@ -244,13 +242,13 @@ private fun IconTile(bitmap: ImageBitmap?, label: String, selected: Boolean, ori
         Surface(
             onClick = onClick,
             modifier = (if (focus != null) Modifier.focusRequester(focus) else Modifier).fillMaxWidth().aspectRatio(1f),
-            shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(14.dp)),
-            colors = ClickableSurfaceDefaults.colors(containerColor = Color(0xFF22303D), focusedContainerColor = Color(0xFF2E4153)),
+            shape = ClickableSurfaceDefaults.shape(MenuShape),
+            colors = ClickableSurfaceDefaults.colors(containerColor = FuguetiCard, focusedContainerColor = FuguetiBorder),
             border = ClickableSurfaceDefaults.border(
                 border = Border(BorderStroke(if (selected) 2.dp else 1.dp, Color.White.copy(alpha = if (selected) 0.9f else 0.12f))),
                 focusedBorder = Border(BorderStroke(3.dp, Color.White)),
             ),
-            scale = ClickableSurfaceDefaults.scale(focusedScale = 1.1f),
+            scale = ClickableSurfaceDefaults.scale(focusedScale = MenuTileScale),
         ) {
             Box(Modifier.fillMaxSize().padding(8.dp), contentAlignment = Alignment.Center) {
                 if (bitmap != null) Image(bitmap, contentDescription = label, modifier = Modifier.fillMaxSize())

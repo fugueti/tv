@@ -27,8 +27,8 @@ android {
         minSdk = 24
         targetSdk = 36
         // versionCode = major * 1_000_000 + minor * 10_000 + patch * 100 (same scheme as Fugueti)
-        versionCode = 1_000_800
-        versionName = "1.0.8"
+        versionCode = 1_000_900
+        versionName = "1.0.9"
     }
 
     signingConfigs {
@@ -72,8 +72,8 @@ android {
             dimension = "store"
             applicationId = "app.fugueti.launcher.play"
             signingConfig = signingConfigs.findByName("play") ?: signingConfigs.getByName("debug")
-            versionName = "1.0.8"
-            versionCode = 1_000_800
+            versionName = "1.0.9"
+            versionCode = 1_000_900
             buildConfigField("boolean", "PLAY_STORE", "true")
         }
     }
@@ -91,7 +91,7 @@ android {
     }
 
     androidResources {
-        localeFilters += listOf("en", "pt-rBR", "es", "fr", "de", "it")
+        localeFilters += listOf("en", "pt-rBR", "es", "fr", "de", "it", "tr", "in", "pl", "nl")
     }
 }
 

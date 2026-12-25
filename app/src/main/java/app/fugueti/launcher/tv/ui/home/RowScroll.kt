@@ -33,6 +33,8 @@ class RowScroll(
     private val gridTop: () -> Float,
     /** How far down what comes before row [index] (the row above, or "Apps") is from the line under the top bar; null if unknown. */
     private val above: (index: Int) -> Float?,
+    /** The line under the top bar, when row [index] or the one above has cards larger than usual; null: TV's usual place. */
+    private val underBar: (index: Int) -> Float?,
     /** Leaving the spotlight: slower, so its text is seen fading. */
     private val soft: () -> Boolean,
 ) {
@@ -66,9 +68,10 @@ class RowScroll(
         val view = grid.layoutInfo.viewportSize.height.toFloat()
         if (top >= 0f && top + height <= view) return
         // First choice: the row above (or every line of apps) whole too, right under the top bar.
-        // Otherwise TV's usual 30 % down.
+        // Otherwise TV's usual 30 % down; large cards go right under the bar, as the row above would
+        // be mostly gone and leave a hole there.
         val whole = above(index)?.minus(ahead)?.takeIf { top - it >= 0f && top - it + height <= view }
-        val distance = ahead + (whole ?: pivot.calculateScrollDistance(top, height, view))
+        val distance = ahead + (whole ?: (if (index > 0) underBar(index) else null)?.let { top - it } ?: pivot.calculateScrollDistance(top, height, view))
         val speed = if (running) velocity else 0f
         val spec: AnimationSpec<Float> = if (soft()) spring(stiffness = SOFT) else spring(stiffness = NORMAL)
         job?.cancel()

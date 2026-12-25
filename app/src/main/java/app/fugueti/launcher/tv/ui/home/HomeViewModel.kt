@@ -132,7 +132,7 @@ class HomeViewModel(
     val uiState: StateFlow<HomeUiState> =
         combine(appRepository.apps, prefs.settings, moves, weather, channels) { apps, settings, (m, r), w, ch ->
             // Suggestions above the apps: shown first, the apps would then be pushed off the screen.
-            if (ch.loading && settings.suggestionsFirst && settings.rowsEnabled && settings.rowsShown)
+            if (ch.loading && (settings.suggestionsFirst || !settings.appsShown) && settings.rowsEnabled && settings.rowsShown)
                 HomeUiState(settings = settings, weather = w.weather, weatherPlaceNotFound = w.placeNotFound, allApps = apps, channelsPermission = ch.permission)
             else buildHomeState(apps, settings, m, w.weather, ch, r, w.placeNotFound)
         }
@@ -274,14 +274,43 @@ class HomeViewModel(
     fun setWallpaperColor(argb: Int) = launch { prefs.setWallpaperColor(argb) }
     fun setRowsEnabled(enabled: Boolean) = launch { prefs.setRowsEnabled(enabled) }
     fun resetAll() = launch { prefs.resetAll() }
+    fun resetApps() = launch { prefs.resetApps() }
+    fun resetClock() = launch { prefs.resetClock() }
     fun resetSuggestions() = launch { prefs.resetSuggestions() }
     fun setFeaturedEnabled(enabled: Boolean) = launch { prefs.setFeaturedEnabled(enabled) }
     fun setFeaturedCount(count: Int) = launch { prefs.setFeaturedCount(count) }
     fun setFeaturedRight(right: Boolean) = launch { prefs.setFeaturedRight(right) }
     fun setSuggestionsFirst(first: Boolean) = launch { prefs.setSuggestionsFirst(first) }
     fun setCardTitles(on: Boolean) = launch { prefs.setCardTitles(on) }
+
+    // Held ◀ ▶ step many times a second: only the value it rests on is saved.
+    private var cardSizeJob: kotlinx.coroutines.Job? = null
+    private var posterSizeJob: kotlinx.coroutines.Job? = null
+    private var rowSpacingJob: kotlinx.coroutines.Job? = null
+    private var appRowSpacingJob: kotlinx.coroutines.Job? = null
+    fun setCardSize(percent: Int) {
+        cardSizeJob?.cancel()
+        cardSizeJob = viewModelScope.launch { kotlinx.coroutines.delay(PERCENT_SAVE_MS); prefs.setCardSize(percent) }
+    }
+    fun setPosterSize(percent: Int) {
+        posterSizeJob?.cancel()
+        posterSizeJob = viewModelScope.launch { kotlinx.coroutines.delay(PERCENT_SAVE_MS); prefs.setPosterSize(percent) }
+    }
+    fun setRowSpacing(percent: Int) {
+        rowSpacingJob?.cancel()
+        rowSpacingJob = viewModelScope.launch { kotlinx.coroutines.delay(PERCENT_SAVE_MS); prefs.setRowSpacing(percent) }
+    }
+    fun setAppRowSpacing(percent: Int) {
+        appRowSpacingJob?.cancel()
+        appRowSpacingJob = viewModelScope.launch { kotlinx.coroutines.delay(PERCENT_SAVE_MS); prefs.setAppRowSpacing(percent) }
+    }
+    fun setAppsShown(shown: Boolean) = launch { prefs.setAppsShown(shown) }
+    fun setAppsOneLine(on: Boolean) = launch { prefs.setAppsOneLine(on) }
     fun setInputTiles(on: Boolean) = launch { prefs.setInputTiles(on) }
-    /** Saves the order from Fugueti > Suggestions > Rows > Order. */
+    /** Saves the grid's order from Fugueti > Apps > Choose apps. */
+    fun setAppOrder(order: List<String>) = launch { prefs.setOrder(savedOrder(order)) }
+
+    /** Saves the order from Fugueti > Suggestions > Choose suggestions. */
     fun setRowOrder(order: List<String>) = launch { prefs.setRowOrder(savedRowOrder(order)) }
     fun setRowsShown(shown: Boolean) = launch { prefs.setRowsShown(shown) }
     /** Hides this series from the spotlight for 30 days (the X on the spotlight). */
@@ -296,7 +325,19 @@ class HomeViewModel(
     fun setAppIcon(pkg: String, choice: String?) = launch { prefs.setAppIcon(pkg, choice) }
     fun setIconPack(pkg: String?) = launch { prefs.setIconPack(pkg) }
     fun setAppTransparency(value: app.fugueti.launcher.tv.data.AppTransparency) = launch { prefs.setAppTransparency(value) }
-    fun setAppSize(size: app.fugueti.launcher.tv.data.AppSize) = launch { prefs.setAppSize(size) }
+    fun setCardTransparency(value: app.fugueti.launcher.tv.data.AppTransparency) = launch { prefs.setCardTransparency(value) }
+    private var appScaleJob: kotlinx.coroutines.Job? = null
+    fun setAppScale(percent: Int) {
+        appScaleJob?.cancel()
+        appScaleJob = viewModelScope.launch { kotlinx.coroutines.delay(PERCENT_SAVE_MS); prefs.setAppScale(percent) }
+    }
+    private var textScaleJob: kotlinx.coroutines.Job? = null
+    fun setTextScale(percent: Int) {
+        textScaleJob?.cancel()
+        textScaleJob = viewModelScope.launch { kotlinx.coroutines.delay(PERCENT_SAVE_MS); prefs.setTextScale(percent) }
+    }
+    fun setRowTitles(shown: Boolean) = launch { prefs.setRowTitles(shown) }
+    fun setDimUnfocused(on: Boolean) = launch { prefs.setDimUnfocused(on) }
     fun setAppNames(names: app.fugueti.launcher.tv.data.AppNames) = launch { prefs.setAppNames(names) }
     fun setAppStyle(style: app.fugueti.launcher.tv.data.AppStyle) = launch { prefs.setAppStyle(style) }
     fun onCustomWallpaperSaved() = launch { prefs.onCustomWallpaperSaved() }
@@ -309,6 +350,7 @@ class HomeViewModel(
     }
 
     companion object {
+        private const val PERCENT_SAVE_MS = 150L
         val Factory = viewModelFactory {
             initializer {
                 // Repositories live in the Application: they outlive a destroyed home Activity.

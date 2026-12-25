@@ -22,7 +22,7 @@ enum class ClockDate { NONE, BELOW, LEFT, RIGHT }
 enum class ClockFormat { SYSTEM, H24, H12 }
 enum class ClockSeparator { COLON, SPACE, DOT }
 
-/** Clock appearance (Fugueti → Clock & Weather → Clock layout). */
+/** Clock appearance (Fugueti → Clock & Weather → Clock). */
 data class ClockStyle(
     val weight: ClockWeight = ClockWeight.REGULAR,
     val size: ClockSize = ClockSize.SMALL,
@@ -37,9 +37,6 @@ enum class WallpaperBase { LIVE, PICTURE, SOLID, CUSTOM, PLUGIN }
 /** How apps show in the grid: the TV banner (16:9) or the round icon (Google TV style). */
 enum class AppStyle { BANNER, ROUND, SQUARE }
 
-/** Grid density: Medium is the original 8 banners / 9 icons per row. */
-enum class AppSize(val bannerColumns: Int, val iconColumns: Int) { SMALL(10, 11), MEDIUM(8, 9), LARGE(6, 7) }
-
 /** How see-through the apps are over the art or wallpaper; the focused one is always solid. */
 enum class AppTransparency(val alpha: Float) { OFF(1f), LIGHT(0.85f), MEDIUM(0.7f), HIGH(0.5f) }
 
@@ -50,7 +47,7 @@ enum class AppNames { FOCUS, ALWAYS, NEVER }
 enum class AddTile { SHOWN, ON_RIGHT, HIDDEN }
 
 /** What Left does on the first item of a row (where focus can go no further). */
-enum class LeftEdge { NOTHING, SCREENSAVER, SLEEP, INPUTS, SETTINGS }
+enum class LeftEdge { MENU, NOTHING, SCREENSAVER, SLEEP, INPUTS, SETTINGS }
 
 /** Right at the end of the apps (the last app, or the "+" tile when it shows). */
 enum class RightEdge { NOTHING, LOOP, FIRST_SUGGESTION }
@@ -92,6 +89,20 @@ fun LauncherSettings.isRowVisible(row: TvRow): Boolean =
 fun LauncherSettings.isVisible(app: InstalledApp): Boolean =
     if (app.isLeanback) app.packageName !in hidden else app.packageName in shown
 
+/** What card size and row spacing can be set to. */
+val ROW_PERCENTS = 50..150
+/** What the app size can be set to: up to the large icons of before the percentages. */
+val APP_PERCENTS = 50..200
+/** What the text size can be set to: smaller is not read from the couch, larger cuts the names. */
+val TEXT_PERCENTS = 80..150
+
+/**
+ * One size for the whole row, by what most of its cards are: a row that mixes horizontal and vertical
+ * cards keeps them all equally tall.
+ */
+fun LauncherSettings.cardScale(row: TvRow): Float =
+    (if (row.programs.count { it.aspectRatio < 1f } * 2 > row.programs.size) posterSize else cardSize) / 100f
+
 data class LauncherSettings(
     /** TV apps the user hid from the home screen. */
     val hidden: Set<String> = emptySet(),
@@ -124,7 +135,14 @@ data class LauncherSettings(
     /** Google account the user picked for the profile button (its name, an e-mail); null = not linked. */
     val profileAccount: String? = null,
     val appStyle: AppStyle = AppStyle.BANNER,
-    val appSize: AppSize = AppSize.MEDIUM,
+    /** Size of the apps in percent; every style is as tall ([appGrid]). */
+    val appScale: Int = 100,
+    /** The apps on the home screen (off: only the suggestions). */
+    val appsShown: Boolean = true,
+    /** The apps in one line that scrolls sideways, instead of a grid. */
+    val appsOneLine: Boolean = false,
+    /** Space between the lines of apps and under them, in percent ([ROW_PERCENTS]). */
+    val appRowSpacing: Int = 100,
     val appTransparency: AppTransparency = AppTransparency.OFF,
     val appNames: AppNames = AppNames.FOCUS,
     /** Icon pack applied to every app (its package); null = the apps' own banners and icons. */
@@ -144,12 +162,57 @@ data class LauncherSettings(
     /** Spotlight items the user cleared (FeaturedRepository.seriesKey or cardKey); they come back after 30 days. */
     val featuredDismissed: Set<String> = emptySet(),
     val addTile: AddTile = AddTile.SHOWN,
-    val leftEdge: LeftEdge = LeftEdge.NOTHING,
+    val leftEdge: LeftEdge = LeftEdge.MENU,
     val rightEdge: RightEdge = RightEdge.NOTHING,
     /** Title of the focused suggestion card under its row. */
     val cardTitles: Boolean = true,
+    /** How see-through the suggestion cards are without the focus. */
+    val cardTransparency: AppTransparency = AppTransparency.OFF,
+    /** Size of the suggestion cards (rows of horizontal and of vertical ones) and space between their rows, in percent ([ROW_PERCENTS]). */
+    val cardSize: Int = 100,
+    val posterSize: Int = 100,
+    val rowSpacing: Int = 100,
+    /** Size of the names and titles on the home screen, in percent ([TEXT_PERCENTS]). */
+    val textScale: Int = 100,
+    /** "Apps", "Continue watching" and the other rows' titles. */
+    val rowTitles: Boolean = true,
+    /** Dims the parts of the home screen without the focus. */
+    val dimUnfocused: Boolean = false,
     /** TV inputs (HDMI…) as tiles in the app grid. */
     val inputTiles: Boolean = false,
     /** App folders; their apps leave the grid and show in the folder tile. */
     val folders: List<AppFolder> = emptyList(),
-)
+) {
+    /** Nothing for "Reset suggestions" to change (same settings as LauncherPrefs.resetSuggestions). */
+    val hasDefaultSuggestions: Boolean
+        get() = LauncherSettings().let { d ->
+            this == copy(
+                rowsEnabled = d.rowsEnabled, rowsShown = d.rowsShown, suggestionsFirst = d.suggestionsFirst, cardTitles = d.cardTitles, cardTransparency = d.cardTransparency,
+                cardSize = d.cardSize, posterSize = d.posterSize, rowSpacing = d.rowSpacing, featuredEnabled = d.featuredEnabled,
+                featuredCount = d.featuredCount, featuredRight = d.featuredRight, featuredDismissed = d.featuredDismissed,
+                rowOrder = d.rowOrder, removedRows = d.removedRows,
+            )
+        }
+
+    /** The same for LauncherPrefs.resetApps. */
+    val hasDefaultApps: Boolean
+        get() = LauncherSettings().let { d ->
+            this == copy(
+                appStyle = d.appStyle, appScale = d.appScale, appsShown = d.appsShown, appsOneLine = d.appsOneLine, appRowSpacing = d.appRowSpacing, appTransparency = d.appTransparency, appNames = d.appNames, iconPack = d.iconPack,
+                addTile = d.addTile, inputTiles = d.inputTiles, leftEdge = d.leftEdge, rightEdge = d.rightEdge,
+            )
+        }
+
+    /** The same for LauncherPrefs.resetClock. */
+    val hasDefaultClock: Boolean
+        get() = LauncherSettings().let { d ->
+            this == copy(
+                topBar = topBar.copy(clockLeft = d.topBar.clockLeft), clockStyle = d.clockStyle, clockLayout = d.clockLayout,
+                weatherEnabled = d.weatherEnabled, weatherImperial = d.weatherImperial, weatherWindUnit = d.weatherWindUnit, weatherCity = d.weatherCity,
+            )
+        }
+
+    /** The same for LauncherPrefs.resetTopBar; the clock's side belongs to the clock. */
+    val hasDefaultTopBar: Boolean
+        get() = topBar == TopBarLayout(clockLeft = topBar.clockLeft)
+}

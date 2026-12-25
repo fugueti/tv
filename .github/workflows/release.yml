@@ -78,7 +78,12 @@ jobs:
           cd app/build/outputs/apk/github/release
           # One APK per release: fugueti.app/tv/apk finds it from the latest tag (Pages Function),
           # and the in-app updater looks for *.release.apk.
-          sha256sum *.apk > SHA256SUMS.txt
+          # The compilation profiles next to it (Android 9-11 and 12+): the updater installs the APK
+          # with its own, or the new version runs slow until the TV's idle-time optimization.
+          version=${TAG#v}
+          cp "baselineProfiles/1/FuguetiTV-$version.release.dm" "FuguetiTV-$version.release.sdk28.dm"
+          cp "baselineProfiles/0/FuguetiTV-$version.release.dm" "FuguetiTV-$version.release.sdk31.dm"
+          sha256sum *.apk *.dm > SHA256SUMS.txt
           gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
             --title "Fugueti TV ${TAG#v}" --generate-notes \
-            *.apk SHA256SUMS.txt
+            *.apk *.dm SHA256SUMS.txt

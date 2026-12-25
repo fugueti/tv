@@ -62,4 +62,20 @@ class ReleaseAssetTest {
     @Test fun sameVersionIsUpToDateWhateverItsFiles() {
         org.junit.Assert.assertNull(find(tag = "v1.0.6"))
     }
+
+    @Test fun takesTheProfileOfThisAndroid() {
+        val files = listOf("FuguetiTV-1.0.7.release.apk", "FuguetiTV-1.0.7.release.sdk28.dm", "FuguetiTV-1.0.7.release.sdk31.dm").map { asset(it) }
+        fun profile(sdk: Int) = app.fugueti.launcher.tv.system.Updates.findUpdate("v1.0.7", files, "1.0.6", sdk)?.profile?.url
+        org.junit.Assert.assertNull(profile(27))
+        org.junit.Assert.assertEquals("https://x/FuguetiTV-1.0.7.release.sdk28.dm", profile(28))
+        org.junit.Assert.assertEquals("https://x/FuguetiTV-1.0.7.release.sdk28.dm", profile(30))
+        org.junit.Assert.assertEquals("https://x/FuguetiTV-1.0.7.release.sdk31.dm", profile(36))
+    }
+
+    @Test fun aProfileWithoutItsHashIsLeftOut() {
+        val files = listOf(asset("FuguetiTV-1.0.7.release.apk"), asset("FuguetiTV-1.0.7.release.sdk28.dm", digest = ""))
+        val found = app.fugueti.launcher.tv.system.Updates.findUpdate("v1.0.7", files, "1.0.6", 28)
+        org.junit.Assert.assertEquals("1.0.7", found?.version)
+        org.junit.Assert.assertNull(found?.profile)
+    }
 }

@@ -30,7 +30,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
@@ -82,9 +81,6 @@ import androidx.compose.ui.text.TextStyle
 import androidx.tv.material3.LocalTextStyle
 import app.fugueti.launcher.tv.ui.theme.FuguetiFont
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.draw.alpha
 import androidx.compose.animation.core.animateFloatAsState
@@ -162,7 +158,9 @@ fun TopBar(
         if (clockLeft) { clock(); Spacer(Modifier.width(24.dp)) }
         // Profile, shortcuts and search; all centered on the 72 dp icon row (the focus
         // labels of the shortcuts hang below it).
-        Row(Modifier.weight(1f), verticalAlignment = Alignment.Top,
+        BoxWithConstraints(Modifier.weight(1f)) {
+        val barRoom = maxWidth
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top,
             horizontalArrangement = if (clockLeft) Arrangement.End else Arrangement.Start) {
           // Size (Fugueti > Top bar > Look) scales every dp and sp of the pills; color and opacity tint their background.
           // Long-press menu (Move, Hide) and move mode for every entry of the bar.
@@ -323,8 +321,7 @@ fun TopBar(
                   }
               }
           }
-          PillStyle(layout) {
-            // Pills in the user's order (Fugueti > Top bar); hidden items and empty pills are skipped.
+          // Pills in the user's order (Fugueti > Top bar); hidden items and empty pills are skipped.
             val pills = layout.pills.filter { pill ->
                 when (pill) {
                     TopBarPill.SHORTCUTS -> true // Fugueti always stays
@@ -332,18 +329,29 @@ fun TopBar(
                     else -> layout.isShown(pill.items.single())
                 }
             }
+            fun shortcutText(item: TopBarItem) = if (item == TopBarItem.FUGUETI && updateBadge) R.string.update_short else shortcutLabel(item)
+            // A wide clock and many shortcuts: the whole bar gets smaller, or Search would be squeezed out.
+            val needed = pills.map { pill ->
+                when (pill) {
+                    TopBarPill.SHORTCUTS -> pillWidth(layout.shownShortcuts.map { stringResource(shortcutText(it)) } + apps.map { it.label }).let { it + zoomMargin(it) * 2 }
+                    // Circles at rest; Search shows its name only where there is room.
+                    else -> PillHeight
+                }
+            }.fold(PillGap * (pills.size - 1)) { sum, w -> sum + w }
+            val scale = layout.scale * (barRoom / (needed * layout.scale)).coerceIn(0.5f, 1f)
+          PillStyle(layout, scale) {
             pills.forEachIndexed { i, pill -> key(pill) {
-                if (i > 0) Spacer(Modifier.width(16.dp))
+                if (i > 0) Spacer(Modifier.width(PillGap))
                 // Search gets what the other pills leave, wherever it is: it is the one that can shrink.
                 val room = if (pill == TopBarPill.SEARCH) Modifier.weight(1f, fill = false) else Modifier
-                Box(room.padding(top = (IconRowHeight / layout.scale - PillHeight) / 2)) {
+                Box(room.padding(top = (IconRowHeight / scale - PillHeight) / 2)) {
                     when (pill) {
                         TopBarPill.PROFILE -> ProfileButton(profileAccount, onProfile, { openMenu(TopBarItem.PROFILE) }, editable(TopBarItem.PROFILE))
                         TopBarPill.SEARCH -> SearchPill(onSearch, { openMenu(TopBarItem.SEARCH) }, editable(TopBarItem.SEARCH))
                         TopBarPill.OPEN_TITLE -> OpenTitleButton(openWallpaperFrom, onOpenWallpaper ?: {}, { openMenu(TopBarItem.OPEN_TITLE) }, editable(TopBarItem.OPEN_TITLE))
                         TopBarPill.SHORTCUTS -> {
                             val shortcuts = layout.shownShortcuts
-                            ShortcutPill(shortcuts.map { if (it == TopBarItem.FUGUETI && updateBadge) R.string.update_short else shortcutLabel(it) },
+                            ShortcutPill(shortcuts.map(::shortcutText),
                                 extra = apps.map { it.label }, zoomRoom = true) {
                                 // Shortcuts and pinned apps in the user's order.
                                 layout.entries.forEach { entry -> key(entry) {
@@ -366,6 +374,7 @@ fun TopBar(
                                         TopBarItem.BLUETOOTH -> HomeIcon(R.drawable.ic_bluetooth, R.string.home_bluetooth, onClick = { onSystemPage(item) }, onLongClick = long, modifier = m)
                                         TopBarItem.SOUND -> HomeIcon(R.drawable.ic_sound, R.string.home_sound, onClick = { onSystemPage(item) }, onLongClick = long, modifier = m)
                                         TopBarItem.DISPLAY -> HomeIcon(R.drawable.ic_display, R.string.home_display, onClick = { onSystemPage(item) }, onLongClick = long, modifier = m)
+                                        TopBarItem.ALL_APPS -> HomeIcon(R.drawable.ic_all_apps, R.string.home_all_apps, onClick = { onSystemPage(item) }, onLongClick = long, modifier = m)
                                         TopBarItem.FUGUETI -> HomeIcon(R.drawable.ic_fugueti, R.string.home_fugueti, onClick = onLauncherSettings, onLongClick = long, modifier = m, badge = updateBadge,
                                             focusedLabel = if (updateBadge) R.string.update_short else null)
                                         TopBarItem.SETTINGS -> HomeIcon(R.drawable.ic_settings, R.string.home_settings, onClick = onSettings, onLongClick = long, modifier = m)
@@ -380,6 +389,7 @@ fun TopBar(
                 }
             } }
           }
+        }
         }
 
         if (!clockLeft) { Spacer(Modifier.width(24.dp)); clock() }
@@ -471,6 +481,21 @@ private fun SearchPill(onClick: () -> Unit, onLongClick: () -> Unit, modifier: M
     }
 }
 
+private fun zoomMargin(width: Dp): Dp = (width * ((FocusScale - 1f) / 2f) - 8.dp).coerceAtLeast(0.dp)
+
+/** Width of a [ShortcutPill] with these [names]. */
+@Composable
+private fun pillWidth(names: List<String>, itemPadding: Dp = ItemPadding): Dp {
+    val measurer = rememberTextMeasurer()
+    val density = LocalDensity.current
+    // Same style the label is drawn with (theme letter spacing included), plus a little slack.
+    val style = LocalTextStyle.current.merge(TextStyle(fontFamily = FuguetiFont, fontSize = LabelSize))
+    val longest = remember(names, style, density) {
+        with(density) { names.maxOf { measurer.measure(it, style).size.width }.toDp() } + 4.dp
+    }
+    return (itemPadding * 2 + IconSize) * names.size + ItemLabelGap + longest
+}
+
 private val SearchStart = 14.dp
 private val SearchGap = 10.dp
 private val SearchEnd = 18.dp
@@ -494,23 +519,14 @@ internal fun ShortcutPill(
     val scale by animateFloatAsState(if (hasFocus) FocusScale else 1f, label = "shortcutPill")
     // Fixed width: room for every icon plus the longest name in this language, so moving between
     // shortcuts only slides the icons inside; the pill itself never changes size.
-    val measurer = rememberTextMeasurer()
-    val density = LocalDensity.current
-    val names = labels.map { stringResource(it) } + extra
-    // Same style the label is drawn with (theme letter spacing included), plus a little slack.
-    val style = LocalTextStyle.current.merge(TextStyle(fontFamily = FuguetiFont, fontSize = LabelSize))
-    val longest = remember(names, style) {
-        with(density) { names.maxOf { measurer.measure(it, style).size.width }.toDp() } + 4.dp
-    }
-    val idle = itemPadding * 2 + IconSize
-    val width = idle * names.size + ItemLabelGap + longest
+    val width = pillWidth(labels.map { stringResource(it) } + extra, itemPadding)
     // The zoom grows each side by width × (FocusScale − 1) / 2: a long pill (pinned apps, every
     // shortcut on) outgrew the 16 dp between pills and covered the profile and Search. Room for
     // what goes past ~8 dp is kept on both sides.
-    val grow = if (zoomRoom) width * ((FocusScale - 1f) / 2f) else 0.dp
+    val margin = if (zoomRoom) zoomMargin(width) else 0.dp
     Row(
         Modifier
-            .padding(horizontal = (grow - 8.dp).coerceAtLeast(0.dp))
+            .padding(horizontal = margin)
             .onFocusChanged { hasFocus = it.hasFocus }
             .graphicsLayer { scaleX = scale; scaleY = scale }
             .width(width)
@@ -644,7 +660,7 @@ internal fun topBarItemName(item: TopBarItem): Int = when (item) {
 }
 
 @DrawableRes
-private fun topBarItemIcon(item: TopBarItem): Int = when (item) {
+internal fun topBarItemIcon(item: TopBarItem): Int = when (item) {
     TopBarItem.PROFILE -> R.drawable.ic_person
     TopBarItem.SEARCH -> R.drawable.ic_search
     TopBarItem.OPEN_TITLE -> R.drawable.ic_open_title
@@ -655,6 +671,7 @@ private fun topBarItemIcon(item: TopBarItem): Int = when (item) {
     TopBarItem.BLUETOOTH -> R.drawable.ic_bluetooth
     TopBarItem.SOUND -> R.drawable.ic_sound
     TopBarItem.DISPLAY -> R.drawable.ic_display
+    TopBarItem.ALL_APPS -> R.drawable.ic_all_apps
     TopBarItem.FUGUETI -> R.drawable.ic_fugueti
     TopBarItem.SETTINGS -> R.drawable.ic_settings
 }
@@ -668,6 +685,7 @@ private fun shortcutLabel(item: TopBarItem): Int = when (item) {
     TopBarItem.BLUETOOTH -> R.string.home_bluetooth
     TopBarItem.SOUND -> R.string.home_sound
     TopBarItem.DISPLAY -> R.string.home_display
+    TopBarItem.ALL_APPS -> R.string.home_all_apps
     TopBarItem.SETTINGS -> R.string.home_settings
     else -> R.string.home_fugueti
 }
@@ -694,6 +712,7 @@ private fun OpenTitleButton(plugin: String?, onClick: () -> Unit, onLongClick: (
 /** Height of the icon row: the pills, the clock and the "beside" weather are centered on it. */
 private val IconRowHeight = 56.dp
 private val PillHeight = 40.dp
+private val PillGap = 16.dp
 private val IconSize = 22.dp
 private val ItemPadding = 12.dp
 private val ItemLabelGap = 8.dp
@@ -703,10 +722,10 @@ private const val FocusScale = 1.06f
 // Google TV look: borderless frosted grey, the wallpaper showing through.
 /** Size, color and opacity from Fugueti > Top bar > Look, for the top bar and the Spotlight's pill. */
 @Composable
-internal fun PillStyle(layout: TopBarLayout, content: @Composable () -> Unit) {
+internal fun PillStyle(layout: TopBarLayout, scale: Float = layout.scale, content: @Composable () -> Unit) {
     val outer = LocalDensity.current
     CompositionLocalProvider(
-        LocalDensity provides Density(outer.density * layout.scale, outer.fontScale),
+        LocalDensity provides Density(outer.density * scale, outer.fontScale),
         LocalPillColor provides Color(layout.tint.rgb).copy(alpha = layout.alpha),
         content = content,
     )

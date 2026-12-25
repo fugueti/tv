@@ -44,7 +44,6 @@ import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.Dp
@@ -58,30 +57,38 @@ import androidx.tv.material3.Text
 import app.fugueti.launcher.tv.R
 import app.fugueti.launcher.tv.data.InstalledApp
 import app.fugueti.launcher.tv.ui.components.RoundAppContent
-import app.fugueti.launcher.tv.ui.theme.FuguetiFont
+import androidx.tv.material3.MaterialTheme
+import app.fugueti.launcher.tv.ui.settings.MenuFieldStyle
+import app.fugueti.launcher.tv.ui.settings.leaveDown
+import app.fugueti.launcher.tv.ui.settings.menuField
+import app.fugueti.launcher.tv.ui.theme.FuguetiCard
+import app.fugueti.launcher.tv.ui.theme.FuguetiInk
+import app.fugueti.launcher.tv.ui.theme.FuguetiLight
+import app.fugueti.launcher.tv.ui.theme.FuguetiPanel
 
 
 /** A folder tile: its first apps' icons, 2×2 on icon tiles, in a line on banners. */
 @Composable
 fun FolderContent(folder: InstalledApp, round: Boolean, square: Boolean, columns: Int) {
     val apps = folder.folderApps.orEmpty()
+    val inner = app.fugueti.launcher.tv.ui.components.LocalTileInner.current
     // The top bar's color and opacity (Fugueti > Top bar > Look), like the menus.
     Box(Modifier.fillMaxSize().background(LocalPillColor.current), contentAlignment = Alignment.Center) {
         if (round) {
             // Inside a circle the 2×2 block must stay within the inscribed square.
             Column(
-                Modifier.fillMaxSize().padding(if (square) 12.dp else 18.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
+                Modifier.fillMaxSize().padding((if (square) 12.dp else 18.dp) * inner),
+                verticalArrangement = Arrangement.spacedBy(4.dp * inner),
             ) {
                 apps.take(4).chunked(2).forEach { pair ->
-                    Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(4.dp * inner)) {
                         pair.forEach { MiniIcon(it, square, columns, Modifier.weight(1f)) }
                         if (pair.size == 1) Box(Modifier.weight(1f))
                     }
                 }
             }
         } else {
-            Row(Modifier.fillMaxSize().padding(horizontal = 8.dp, vertical = 12.dp), horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally),
+            Row(Modifier.fillMaxSize().padding(horizontal = 8.dp * inner, vertical = 12.dp * inner), horizontalArrangement = Arrangement.spacedBy(4.dp * inner, Alignment.CenterHorizontally),
                 verticalAlignment = Alignment.CenterVertically) {
                 apps.take(4).forEach { MiniIcon(it, square = true, columns = columns, modifier = Modifier.weight(1f, fill = false)) }
             }
@@ -105,13 +112,14 @@ private fun MiniIcon(app: InstalledApp, square: Boolean, columns: Int, modifier:
 fun FolderRow(
     folder: InstalledApp,
     columns: Int,
+    tile: Dp,
     gap: Dp,
     rowGap: Dp,
     /** A last tile after the apps ("+" to add more), or null. */
     addTile: (@Composable (Modifier) -> Unit)? = null,
     /** Left and Right go on to the previous and next line, like the grid, and stop at the ends. */
     navigate: Boolean = true,
-    tile: @Composable (index: Int, app: InstalledApp, modifier: Modifier) -> Unit,
+    cell: @Composable (index: Int, app: InstalledApp, modifier: Modifier) -> Unit,
 ) {
     val cellFocus = remember { mutableListOf<FocusRequester>() }
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
@@ -125,7 +133,7 @@ fun FolderRow(
     }
     val rowColor = LocalPillColor.current
     BoxWithConstraints(Modifier.fillMaxWidth()) {
-        val tileWidth = (maxWidth - gap * (columns - 1)) / columns
+        val tileWidth = minOf(tile, (maxWidth - gap * (columns - 1)) / columns)
         Column(
             Modifier
                 .fillMaxWidth()
@@ -136,7 +144,7 @@ fun FolderRow(
                 .bringIntoViewRequester(whole)
                 .padding(top = 12.dp, bottom = rowGap),
         ) {
-            Text(folder.label, fontSize = 15.sp, color = Color.White.copy(alpha = 0.85f), modifier = Modifier.padding(bottom = 14.dp))
+            Text(folder.label, style = homeTextStyle(15), color = Color.White.copy(alpha = 0.85f), modifier = Modifier.padding(bottom = 14.dp))
             Column(verticalArrangement = Arrangement.spacedBy(rowGap)) {
             // null: the "+" tile's cell.
             val cells: List<InstalledApp?> = folder.folderApps.orEmpty() + if (addTile != null) listOf(null) else emptyList()
@@ -156,7 +164,7 @@ fun FolderRow(
                             // Consumed at the ends too: Left here is not the screen's edge.
                             true
                         }
-                        if (app != null) tile(i, app, m) else addTile?.invoke(m)
+                        if (app != null) cell(i, app, m) else addTile?.invoke(m)
                     }
                 }
             }
@@ -175,37 +183,35 @@ fun FolderNameDialog(initial: String, onSave: (String) -> Unit, onDismiss: () ->
     val save = { onSave(text.text); onDismiss() }
     Dialog(onDismissRequest = onDismiss) {
         Column(
-            Modifier.width(460.dp).clip(RoundedCornerShape(16.dp)).background(Color(0xFF1C2733)).padding(24.dp),
+            Modifier.width(460.dp).clip(RoundedCornerShape(16.dp)).background(FuguetiPanel).padding(24.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
-            Text(stringResource(R.string.folder_name), fontSize = 20.sp, color = Color.White)
+            Text(stringResource(R.string.folder_name), style = MaterialTheme.typography.headlineSmall, color = Color.White)
             BasicTextField(
                 value = text,
                 onValueChange = { text = it },
                 singleLine = true,
-                textStyle = TextStyle(fontFamily = FuguetiFont, color = Color.White, fontSize = 20.sp),
+                textStyle = MenuFieldStyle,
                 cursorBrush = SolidColor(Color.White),
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
                 keyboardActions = KeyboardActions(onDone = { save() }),
                 decorationBox = { inner ->
                     Box {
-                        if (text.text.isEmpty()) Text(initial, fontSize = 20.sp, color = Color.White.copy(alpha = 0.45f))
+                        if (text.text.isEmpty()) Text(initial, fontSize = 18.sp, color = Color.White.copy(alpha = 0.45f))
                         inner()
                     }
                 },
                 modifier = Modifier
-                    .fillMaxWidth()
+                    .leaveDown()
                     .focusRequester(field)
-                    .clip(RoundedCornerShape(8.dp))
-                    .background(Color.White.copy(alpha = 0.12f))
-                    .padding(16.dp),
+                    .menuField(),
             )
             Surface(
                 onClick = save,
-                shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(50)),
+                shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(8.dp)),
                 colors = ClickableSurfaceDefaults.colors(
-                    containerColor = Color.White.copy(alpha = 0.12f), contentColor = Color.White,
-                    focusedContainerColor = Color.White, focusedContentColor = Color(0xFF0B2E40),
+                    containerColor = FuguetiCard, contentColor = Color.White,
+                    focusedContainerColor = FuguetiLight, focusedContentColor = FuguetiInk,
                 ),
                 modifier = Modifier.align(Alignment.End),
             ) {

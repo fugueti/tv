@@ -285,11 +285,9 @@ private fun itemColors() = ClickableSurfaceDefaults.colors(
     focusedContentColor = FuguetiInk,
 )
 
-/** The top bar's frosted pill color and opacity (Fugueti > Top bar > Look). */
-@Composable
+/** Black like the settings, and solid: the home screen's text must not show between the actions. */
 private fun Modifier.menuSurface(shape: Shape): Modifier {
-    val tint = LocalPillColor.current
-    return background(tint, shape)
+    return background(Color.Black, shape)
 }
 
 private val IdleItem = Color.White.copy(alpha = 0.82f)

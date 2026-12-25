@@ -6,8 +6,11 @@ import android.content.ActivityNotFoundException
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageInstaller
+import android.os.Build
 import android.util.Log
 import androidx.core.content.FileProvider
+import androidx.core.content.IntentCompat
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -26,6 +29,7 @@ import java.security.MessageDigest
 import java.time.Duration
 import java.time.LocalTime
 import java.time.ZonedDateTime
+import java.util.concurrent.atomic.AtomicBoolean
 
 /** Release versions `X.Y.Z`, as in the `vX.Y.Z` tags. */
 object AppVersion {
@@ -45,7 +49,10 @@ object AppVersion {
 }
 
 /** The latest GitHub release when it is newer than the installed version. */
-data class FoundUpdate(val version: String, val url: String, val sha256: String)
+data class FoundUpdate(val version: String, val url: String, val sha256: String, val profile: UpdateProfile? = null)
+
+/** The release's compilation profile (.dm) for this Android version: see [Updates.install]. */
+data class UpdateProfile(val url: String, val sha256: String)
 
 /** What About shows below the version (same steps as Fugueti Launcher). */
 sealed interface UpdateState {
@@ -54,7 +61,7 @@ sealed interface UpdateState {
     data object UpToDate : UpdateState
     data class Available(val update: FoundUpdate) : UpdateState
     data class Downloading(val update: FoundUpdate, val progress: Float) : UpdateState
-    data class Downloaded(val update: FoundUpdate, val file: File) : UpdateState
+    data class Downloaded(val update: FoundUpdate, val file: File, val profile: File? = null) : UpdateState
     data object Failed : UpdateState
 }
 
@@ -85,8 +92,11 @@ object Updates {
     private const val KEY_VERSION = "version"
     private const val KEY_URL = "url"
     private const val KEY_SHA = "sha256"
+    private const val KEY_PROFILE_URL = "profile_url"
+    private const val KEY_PROFILE_SHA = "profile_sha256"
 
     const val ACTION_CHECK = "app.fugueti.launcher.tv.update.CHECK"
+    const val ACTION_INSTALL_STATUS = "app.fugueti.launcher.tv.update.INSTALL_STATUS"
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val mutex = Mutex()
@@ -243,7 +253,9 @@ object Updates {
         // Without the API's digest the checksum file is required: no unverified APK is installed.
         val sums = readText("$SITE_DOWNLOAD_URL/$tag/SHA256SUMS.txt")
         val sha = shaFromSums(sums, apk) ?: error("$apk not in SHA256SUMS.txt")
-        return FoundUpdate(version, "$SITE_DOWNLOAD_URL/$tag/$apk", sha)
+        // Releases up to 1.0.8 have no profile.
+        val profile = profileName(version)?.let { name -> shaFromSums(sums, name)?.let { UpdateProfile("$SITE_DOWNLOAD_URL/$tag/$name", it) } }
+        return FoundUpdate(version, "$SITE_DOWNLOAD_URL/$tag/$apk", sha, profile)
     }
 
     private fun readText(url: String): String {
@@ -281,6 +293,16 @@ object Updates {
     /** The only file of a release the updater takes, as named by the build. */
     private fun apkName(version: String) = "FuguetiTV-$version.release.apk"
 
+    /**
+     * The profile of a release for Android [sdk], as named by the release workflow: its format changed
+     * in Android 12, and before Android 9 the installer takes none.
+     */
+    internal fun profileName(version: String, sdk: Int = Build.VERSION.SDK_INT): String? = when {
+        sdk >= 31 -> "FuguetiTV-$version.release.sdk31.dm"
+        sdk >= 28 -> "FuguetiTV-$version.release.sdk28.dm"
+        else -> null
+    }
+
     /** A file of a release; [digest] is GitHub's "sha256:<hash>". */
     data class Asset(val name: String, val url: String, val digest: String)
 
@@ -300,29 +322,40 @@ object Updates {
      * The APK of release [tag] when it is newer than [current]. Throws when the release does not
      * have that APK or its SHA-256 (e.g. still being published): nothing unverified is installed.
      */
-    fun findUpdate(tag: String, assets: List<Asset>, current: String): FoundUpdate? {
+    fun findUpdate(tag: String, assets: List<Asset>, current: String, sdk: Int = Build.VERSION.SDK_INT): FoundUpdate? {
         if (!AppVersion.isNewer(tag, current)) return null
         val version = tag.removePrefix("v")
         val apk = assets.firstOrNull { it.name == apkName(version) } ?: error("${apkName(version)} not in release $tag")
-        val sha = apk.digest.takeIf { it.startsWith("sha256:") }?.removePrefix("sha256:")?.takeIf(SHA256::matches) ?: error("no SHA-256 for ${apk.name}")
-        return FoundUpdate(version, apk.url, sha.lowercase())
+        val sha = apk.sha256() ?: error("no SHA-256 for ${apk.name}")
+        // Optional: without it (or its hash) the update only starts out slower.
+        val profile = assets.firstOrNull { it.name == profileName(version, sdk) }?.let { dm -> dm.sha256()?.let { UpdateProfile(dm.url, it) } }
+        return FoundUpdate(version, apk.url, sha, profile)
     }
+
+    private fun Asset.sha256(): String? =
+        digest.takeIf { it.startsWith("sha256:") }?.removePrefix("sha256:")?.takeIf(SHA256::matches)?.lowercase()
 
     fun download(context: Context) {
         val update = (_state.value as? UpdateState.Available)?.update ?: return
         val app = context.applicationContext
         _state.value = UpdateState.Downloading(update, 0f)
         scope.launch {
-            val file = runCatching { downloadApk(app, update) }.onFailure { Log.w(TAG, "Download failed", it) }.getOrNull()
-            _state.value = if (file != null) UpdateState.Downloaded(update, file) else UpdateState.Failed
+            val dir = File(app.cacheDir, "updates").apply { mkdirs() }
+            val file = runCatching {
+                download(update.url, update.sha256, File(dir, "FuguetiTV-update.apk")) { _state.value = UpdateState.Downloading(update, it) }
+            }.onFailure { Log.w(TAG, "Download failed", it) }.getOrNull()
+            val profile = if (file == null) null else update.profile?.let { p ->
+                runCatching { download(p.url, p.sha256, File(dir, "FuguetiTV-update.dm")) {} }.onFailure { Log.w(TAG, "Profile download failed", it) }.getOrNull()
+            }
+            _state.value = if (file != null) UpdateState.Downloaded(update, file, profile) else UpdateState.Failed
         }
     }
 
-    private fun downloadApk(context: Context, update: FoundUpdate): File {
-        val dir = File(context.cacheDir, "updates").apply { mkdirs() }
-        val file = File(dir, "FuguetiTV-update.apk").apply { delete() }
+    /** Downloads [url] to [file], which is only kept when its hash is [sha256]. */
+    private fun download(url: String, sha256: String, file: File, onProgress: (Float) -> Unit): File {
+        file.delete()
         val digest = MessageDigest.getInstance("SHA-256")
-        val connection = (URL(update.url).openConnection() as HttpURLConnection).apply {
+        val connection = (URL(url).openConnection() as HttpURLConnection).apply {
             connectTimeout = 15_000
             readTimeout = 30_000
             instanceFollowRedirects = true
@@ -346,7 +379,7 @@ object Updates {
                             val step = (progress * 100).toInt()
                             if (step != lastStep) {
                                 lastStep = step
-                                _state.value = UpdateState.Downloading(update, progress)
+                                onProgress(progress)
                             }
                         }
                     }
@@ -356,15 +389,89 @@ object Updates {
             connection.disconnect()
         }
         val hash = digest.digest().joinToString("") { "%02x".format(it) }
-        if (!hash.equals(update.sha256, ignoreCase = true)) {
+        if (!hash.equals(sha256, ignoreCase = true)) {
             file.delete()
             error("SHA-256 mismatch")
         }
         return file
     }
 
-    /** Hands the APK to the system installer (it asks for "install unknown apps" itself). */
+    private val installing = AtomicBoolean(false)
+
+    /**
+     * Hands the update to the system, which asks the user first. With the release's profile, Android
+     * compiles Fugueti while installing, as Google Play does; the APK alone runs uncompiled, and slow,
+     * until the TV has been idle for hours.
+     */
     fun install(context: Context) {
+        val downloaded = _state.value as? UpdateState.Downloaded ?: return
+        val profile = downloaded.profile?.takeIf { it.exists() }
+        if (profile == null || !downloaded.file.exists()) return installApk(context)
+        if (!installing.compareAndSet(false, true)) return
+        val app = context.applicationContext
+        scope.launch {
+            try {
+                installWithProfile(app, downloaded.file, profile)
+            } catch (e: Exception) {
+                Log.w(TAG, "Install session failed", e)
+                installApk(app)
+            } finally {
+                installing.set(false)
+            }
+        }
+    }
+
+    private fun installWithProfile(context: Context, apk: File, profile: File) {
+        val installer = context.packageManager.packageInstaller
+        // Left from an install the user did not finish.
+        installer.mySessions.forEach { runCatching { installer.abandonSession(it.sessionId) } }
+        val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL).apply { setAppPackageName(context.packageName) }
+        val id = installer.createSession(params)
+        try {
+            installer.openSession(id).use { session ->
+                // Android pairs them by name.
+                for ((name, file) in listOf("base.apk" to apk, "base.dm" to profile)) {
+                    session.openWrite(name, 0, file.length()).use { out ->
+                        file.inputStream().use { it.copyTo(out) }
+                        session.fsync(out)
+                    }
+                }
+                // Mutable: the system adds the status to it.
+                val status = PendingIntent.getBroadcast(
+                    context, id, Intent(context, UpdateInstallReceiver::class.java).setAction(ACTION_INSTALL_STATUS),
+                    PendingIntent.FLAG_UPDATE_CURRENT or if (Build.VERSION.SDK_INT >= 31) PendingIntent.FLAG_MUTABLE else 0,
+                )
+                session.commit(status.intentSender)
+            }
+        } catch (e: Exception) {
+            runCatching { installer.abandonSession(id) }
+            throw e
+        }
+    }
+
+    /** What the system says about the session of [installWithProfile]. */
+    internal fun onInstallStatus(context: Context, intent: Intent) {
+        when (val status = intent.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE)) {
+            PackageInstaller.STATUS_PENDING_USER_ACTION -> {
+                val confirm = IntentCompat.getParcelableExtra(intent, Intent.EXTRA_INTENT, Intent::class.java)
+                try {
+                    context.startActivity(confirm!!.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                } catch (e: Exception) {
+                    Log.w(TAG, "Could not ask to install", e)
+                    installApk(context)
+                }
+            }
+            // Fugueti is replaced (and closed) by then; or the user said no.
+            PackageInstaller.STATUS_SUCCESS, PackageInstaller.STATUS_FAILURE_ABORTED -> Unit
+            else -> {
+                Log.w(TAG, "Install failed ($status): ${intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE)}")
+                installApk(context)
+            }
+        }
+    }
+
+    /** The APK alone, opened with the system installer (it asks for "install unknown apps" itself). */
+    private fun installApk(context: Context) {
         val (update, file) = _state.value as? UpdateState.Downloaded ?: return
         // Android empties the cache when storage runs low: download it again.
         if (!file.exists()) {
@@ -389,7 +496,9 @@ object Updates {
         prefs(context).edit().apply {
             if (update == null) {
                 remove(KEY_VERSION); remove(KEY_URL); remove(KEY_SHA)
+                remove(KEY_PROFILE_URL); remove(KEY_PROFILE_SHA)
             } else {
+                putString(KEY_PROFILE_URL, update.profile?.url); putString(KEY_PROFILE_SHA, update.profile?.sha256)
                 putString(KEY_VERSION, update.version); putString(KEY_URL, update.url); putString(KEY_SHA, update.sha256)
             }
         }.apply()
@@ -406,7 +515,15 @@ object Updates {
             store(context, null)
             return null
         }
-        return FoundUpdate(version, url, sha)
+        val profile = p.getString(KEY_PROFILE_URL, null)?.let { u -> p.getString(KEY_PROFILE_SHA, null)?.let { UpdateProfile(u, it) } }
+        return FoundUpdate(version, url, sha, profile)
+    }
+}
+
+/** The answers to an update's install session; not exported. */
+class UpdateInstallReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        if (intent.action == Updates.ACTION_INSTALL_STATUS) Updates.onInstallStatus(context, intent)
     }
 }
 

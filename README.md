@@ -45,43 +45,51 @@ to the TV program guide. `SHA256SUMS.txt` in each
 ## Features
 
 - **Home screen:** a Google TV-style top bar with profile, Inputs, Timer, Fugueti settings,
-  search, clock and weather (on the right, or on the left with *Clock & Weather → Clock side*).
-  Optional shortcuts for Screensaver, Wi-Fi, Bluetooth, Sound and
-  Picture; long press any top bar item to move or hide it. Wallpaper: solid color (black by default), the Fugueti illustration,
+  search, clock and weather (on the right, or on the left with *Clock & Weather → Clock → Side*).
+  Optional shortcuts for Screensaver, Wi-Fi, Bluetooth, Sound, Picture and
+  All apps (every installed app); long press any top bar item to move or hide it,
+  or arrange them all in *Fugueti → Top bar*. Wallpaper: solid color (black by default), the Fugueti illustration,
   a Live sky that follows the time of day, or your own image.
-- **App grid:** TV apps in install order, as banners, round or square icons in three sizes, with
+- **App grid:** TV apps in install order, as banners, round or square icons from 50% to 200%, with
   labels on focus, always or never. Long press an app to open its menu: move, add to folder, hide,
   change icon, app info, its Play Store page or uninstall. Folders group apps in one tile that
   opens as a row under it. Icons come from any ADW/Nova/Projectivy icon pack or from your own image.
-  Regular phone apps stay hidden until you turn them on in *Fugueti → Apps*, where you can also
-  hide the "+" tile (or show it only when you press ▶ after the last app) and turn ◀ on the first
-  item of a row into a shortcut (screensaver, timer, inputs or settings). Turn on *Apps → Inputs* to
+  Regular phone apps stay hidden until you turn them on in *Fugueti → Apps → Choose apps*. In *Tiles & arrow keys* you can also
+  hide the "+" tile (or show it only when you press ▶ after the last app) and choose what ◀ does on
+  the first app: held, a quick menu (hide the apps, their settings, or move them above or below the suggestions),
+  or a shortcut (screensaver, timer, inputs or settings). Turn on *Tiles & arrow keys → Inputs* to
   add HDMI and other TV inputs as tiles that switch to that input.
-  *Apps → App transparency* lets the art behind show through the apps (15%, 30% or 50%).
+  *Apps → Look → One line* keeps the apps in a single line that scrolls sideways, and
+  *Row spacing* sets the space between the lines of apps and under them (50% to 150%).
+  *Apps → Look → App transparency* lets the art behind show through the apps (15%, 30% or 50%).
 
   <img alt="Long-press menu on an app" src="docs/screenshot-menu.webp" width="480px">
 - **Clock:** thin, light, regular or bold; small, medium or large; optional date below or beside
   it; 12-hour, 24-hour or the system setting; `:`, space or `·` separator
-  (*Fugueti → Clock & Weather → Clock layout*).
+  (*Fugueti → Clock & Weather → Clock*).
 - **Spotlight:** up to three movies or series you are already watching, with art and details,
   at the top of the home screen; move onto it to open it. OK resumes, ▶ goes to the next one
   and ◀ brings out Dismiss, which hides that series for 30 days. Its text
   can sit on the left or the right side
   (*Fugueti → Suggestions → Spotlight*).
 - **Google TV rows:** *Continue watching* and each app's channels (Stremio, YouTube, Netflix…).
-  The focused card's title shows under it. ▶ on a row's last poster goes on to the next row, and ◀ on
+  The focused card's title shows under it (a long one scrolls). ▶ on a row's last poster goes on to the next row, and ◀ on
   the first one back to the row above. Hold ◀ on the first poster of a row (or long press a
-  poster) to move or hide that row, or reorder them all in *Suggestions → Rows → Order*; turn each
-  source on or off in *Fugueti → Suggestions → Sources*, hide the rows and keep only the Spotlight,
-  or put them above the apps in *Suggestions → Rows*.
+  poster) to hide that row, open its settings or move it, or set them all in
+  *Fugueti → Suggestions → Choose suggestions* (OK shows or hides, ◀ ▶ moves), where you can also keep only
+  the Spotlight. *Suggestions → Look* puts them above the apps and sets the size of the banners and
+  posters and the space between rows, each from 50% to 150%, turns
+  the titles under the cards off and makes the cards see-through (15%, 30% or 50%).
+- **Text and focus:** *Fugueti → Text & focus* sets the size of the names and titles on the home
+  screen (80% to 150%), shows or hides the rows' titles, and can dim everything but the row in use.
 - **No ads of its own:** Fugueti adds nothing; every row an app publishes (including Sony Select
-  or TCL Selected) can be turned off in *Sources*.
+  or TCL Selected) can be turned off in *Choose suggestions*.
 - **Manufacturer menus:** Inputs and Sleep open the TV's own source list and sleep timer on TCL
   and Sony sets, with standard Android fallbacks elsewhere.
 - **Weather** from [Open-Meteo](https://open-meteo.com/), in five layouts with a live preview:
   minimal, alternating (temperature and details every 10 s), single line, full block, or beside
   the clock. °C or °F, wind in km/h, m/s or mph, automatic or manual location.
-- English, Portuguese (Brazil), Spanish, French, German and Italian.
+- English, Portuguese (Brazil), Spanish, French, German, Italian, Turkish, Indonesian, Polish and Dutch.
 
 ## Privacy
 

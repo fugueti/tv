@@ -93,6 +93,7 @@ fun FeaturedHero(
     onStep: (Int) -> Unit,
     onFocus: (Boolean) -> Unit,
     onDismiss: () -> Unit,
+    resumeFocus: FocusRequester,
     /** Top bar look (Fugueti > Top bar > Look): the Resume pill matches it. */
     pillStyle: TopBarLayout = TopBarLayout(),
     /** How far the next title moves up into the empty space under the text. */
@@ -135,7 +136,6 @@ fun FeaturedHero(
         if (open) 1f else 0f, if (open) tween(ACTIONS_MS, delayMillis = ACTIONS_DELAY_MS) else snap(), label = "heroActions",
     )
     val resume = resumeLabel(item)
-    val resumeFocus = remember { FocusRequester() }
     val dismissFocus = remember { FocusRequester() }
     var dismissShown by remember { mutableStateOf(false) }
     val aside = animateFloatAsState(if (dismissShown) 1f else 0f, tween(ASIDE_MS, easing = LinearOutSlowInEasing), label = "heroAside")

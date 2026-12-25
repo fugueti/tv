@@ -77,7 +77,10 @@ fun rememberAppImage(app: InstalledApp): AppImage? {
 /** Focus zoom of the banner tiles: smaller for large banners, so the focused one stays clear of its neighbors. */
 val LocalTileZoom = androidx.compose.runtime.compositionLocalOf { 1.2f }
 
-/** Opacity of the apps at rest (Fugueti > Apps > App transparency). */
+/** Size of what is drawn inside a tile (icon, folder margins): below 1 in tiles too small for it. */
+val LocalTileInner = androidx.compose.runtime.compositionLocalOf { 1f }
+
+/** Opacity of the apps at rest (Fugueti > Apps > Look > App transparency). */
 val LocalTileAlpha = androidx.compose.runtime.compositionLocalOf { 1f }
 
 /** 16:9 card with the shared look of every grid tile (zoom and border on focus). */
@@ -273,6 +276,7 @@ val RoundTileSize = 88.dp
 @Composable
 fun AppTileContent(app: InstalledApp, card: Color = Color.Transparent) {
     val image = rememberAppImage(app)
+    val inner = LocalTileInner.current
     if (image != null && image.isBanner) {
         Image(
             bitmap = image.bitmap,
@@ -287,8 +291,9 @@ fun AppTileContent(app: InstalledApp, card: Color = Color.Transparent) {
             verticalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterVertically),
         ) {
             // Sized for the 8-column banner grid (~98 x 55 dp).
-            image?.let { Image(bitmap = it.bitmap, contentDescription = null, modifier = Modifier.size(24.dp)) }
-            Text(
+            image?.let { Image(bitmap = it.bitmap, contentDescription = null, modifier = Modifier.size(24.dp * inner)) }
+            // No room for both in a very small banner.
+            if (image == null || inner >= 0.7f) Text(
                 text = app.label,
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurface,

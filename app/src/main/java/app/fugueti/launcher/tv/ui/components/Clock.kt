@@ -49,7 +49,7 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-/** The clock in the [style] chosen in Fugueti → Clock & Weather → Clock layout. */
+/** The clock in the [style] chosen in Fugueti → Clock & Weather → Clock. */
 @Composable
 fun Clock(
     style: ClockStyle,

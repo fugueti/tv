@@ -23,6 +23,7 @@
     <application>
         <provider android:name="androidx.core.content.FileProvider" tools:node="remove" />
         <receiver android:name=".system.UpdateCheckReceiver" tools:node="remove" />
+        <receiver android:name=".system.UpdateInstallReceiver" tools:node="remove" />
         <receiver android:name=".system.UpdateScheduleReceiver" tools:node="remove" />
     </application>
 </manifest>
