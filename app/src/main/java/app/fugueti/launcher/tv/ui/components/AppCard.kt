@@ -159,6 +159,7 @@ fun FocusCard(
     content: @Composable BoxScope.() -> Unit,
 ) {
     val scope = rememberCoroutineScope()
+    val motion = remember(scope) { scope.fullMotion() }
     val scale = remember { Animatable(1f) }
     val focused = remember { mutableStateOf(false) }
     val target by rememberUpdatedState(focusedScale)
@@ -175,7 +176,7 @@ fun FocusCard(
                 if (f.isFocused == focused.value) return@onFocusChanged
                 focused.value = f.isFocused
                 if (!f.isFocused) keys[0] = false
-                scope.launch { scale.animateTo(if (f.isFocused) target else 1f, if (f.isFocused) ZoomIn else ZoomOut) }
+                scope.launch(motion) { scale.animateTo(if (f.isFocused) target else 1f, if (f.isFocused) ZoomIn else ZoomOut) }
             }
             .onKeyEvent { e ->
                 if (e.key != Key.DirectionCenter && e.key != Key.Enter && e.key != Key.NumPadEnter) return@onKeyEvent false

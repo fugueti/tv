@@ -314,19 +314,19 @@ private const val ACTIONS_MS = 150
 /**
  * The highlight's art at the screen width with the legibility shading baked in (darker on the
  * text's side, [textRight] or left, fading to [fade] at the bottom behind the rows): drawn, it is one image,
- * exactly like a wallpaper. RGB_565 on low-RAM TVs (photos, no visible banding).
+ * exactly like a wallpaper. Full color on low-RAM TVs too: shaded and then dimmed
+ * on the way down, RGB_565 showed its dither as a checkered pattern on faces.
  */
-suspend fun loadFeaturedArt(file: File, fade: Color, lowRam: Boolean, textRight: Boolean = false): ImageBitmap? = withContext(Dispatchers.IO) {
+suspend fun loadFeaturedArt(file: File, fade: Color, screenWidth: Int, textRight: Boolean = false): ImageBitmap? = withContext(Dispatchers.IO) {
     // Decoded straight into a mutable bitmap of the final format: no ARGB copy on the side.
-    // At most ART_MAX_WIDTH wide (scaled while decoding): a 1080p backdrop is an 8 MB texture to
-    // upload and blend on every spotlight change, which dropped frames on the Sony. The art is
-    // dimmed and shaded, so 720p behind the text looks the same.
+    // At the screen's own width at most (scaled while decoding): one texel per pixel, and a 720p TV
+    // does not carry a 1080p one.
     val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
     BitmapFactory.decodeFile(file.path, bounds)
     val opts = BitmapFactory.Options().apply {
-        if (bounds.outWidth > ART_MAX_WIDTH) { inScaled = true; inDensity = bounds.outWidth; inTargetDensity = ART_MAX_WIDTH }
+        if (bounds.outWidth > screenWidth) { inScaled = true; inDensity = bounds.outWidth; inTargetDensity = screenWidth }
         inMutable = true
-        inPreferredConfig = if (lowRam) Bitmap.Config.RGB_565 else Bitmap.Config.ARGB_8888
+        inPreferredConfig = Bitmap.Config.ARGB_8888
     }
     val out = BitmapFactory.decodeFile(file.path, opts) ?: return@withContext null
     val canvas = android.graphics.Canvas(out)
@@ -350,6 +350,3 @@ suspend fun loadFeaturedArt(file: File, fade: Color, lowRam: Boolean, textRight:
     out.prepareToDraw()
     out.asImageBitmap()
 }
-
-/** Widest decoded spotlight art (px); larger files are scaled down while decoding. */
-private const val ART_MAX_WIDTH = 1280

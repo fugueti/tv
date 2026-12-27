@@ -26,7 +26,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
@@ -55,7 +55,7 @@ fun Clock(
     style: ClockStyle,
     modifier: Modifier = Modifier,
     /** The date under the clock hangs below the bar: it fades out (like the weather) when the grid scrolls under it. */
-    belowAlpha: Float = 1f,
+    belowAlpha: () -> Float = { 1f },
 ) {
     val context = LocalContext.current
     // Minutes only: a seconds option redrew the top bar every second (removed for slow TVs).
@@ -125,7 +125,7 @@ fun Clock(
             Text(
                 dateText!!, style = small,
                 modifier = if (dateBelowFits) Modifier.onGloballyPositioned { bottom?.floatValue = it.boundsInWindow().bottom }
-                else Modifier.alpha(belowAlpha),
+                else Modifier.graphicsLayer { alpha = belowAlpha() },
             )
         }
         ClockDate.NONE -> Column(modifier, horizontalAlignment = Alignment.End) { timeWithAmPm() }

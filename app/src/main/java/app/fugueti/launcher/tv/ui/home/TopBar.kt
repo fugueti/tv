@@ -53,6 +53,7 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.graphics.Color
@@ -129,9 +130,9 @@ fun TopBar(
     moving: TopBarItem? = null,
     onMoving: (TopBarItem?) -> Unit = {},
     /** Changes on HOME: the long-press menu closes. */
-    closeMenus: Int = 0,
+    closeMenus: androidx.compose.runtime.IntState? = null,
     /** The grid has scrolled: the weather hanging below the bar fades out so tiles never pass over it. */
-    scrolled: Boolean = false,
+    scrolled: () -> Boolean = { false },
     /** Apps pinned to the bar ([TopBarLayout.apps], resolved), drawn at the end of the shortcuts pill. */
     apps: List<InstalledApp> = emptyList(),
     onLaunchApp: (InstalledApp) -> Unit = {},
@@ -144,10 +145,13 @@ fun TopBar(
     val density = LocalDensity.current
     val clockLeft = layout.clockLeft
     val clock: @Composable () -> Unit = {
+        // Read while drawing only: scrolling must not recompose the bar.
+        val isScrolled by remember(scrolled) { androidx.compose.runtime.derivedStateOf(scrolled) }
+        val weatherAlpha = animateFloatAsState(if (isScrolled) 0f else 1f, label = "weatherAlpha")
         Box(Modifier.height(LabelClearance).wrapContentHeight(Alignment.Top, unbounded = true)) {
             ClockWeather(
                 clockLayout, clockStyle, weather,
-                weatherAlpha = animateFloatAsState(if (scrolled) 0f else 1f, label = "weatherAlpha").value,
+                weatherAlpha = { weatherAlpha.value },
                 alignStart = clockLeft,
                 modifier = Modifier.onSizeChanged { onOverflow(with(density) { it.height.toDp() } - LabelClearance) },
             )
@@ -158,8 +162,14 @@ fun TopBar(
         if (clockLeft) { clock(); Spacer(Modifier.width(24.dp)) }
         // Profile, shortcuts and search; all centered on the 72 dp icon row (the focus
         // labels of the shortcuts hang below it).
-        BoxWithConstraints(Modifier.weight(1f)) {
-        val barRoom = maxWidth
+        // Not BoxWithConstraints: the clock's width changes with its digits, and every minute the whole
+        // bar was composed again. Read through the scale below, which nearly always stays the same.
+        val barRoom = remember { mutableStateOf(Dp.Infinity) }
+        Box(Modifier.weight(1f).layout { measurable, constraints ->
+            barRoom.value = constraints.maxWidth.toDp()
+            val placeable = measurable.measure(constraints)
+            layout(placeable.width, placeable.height) { placeable.place(0, 0) }
+        }) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top,
             horizontalArrangement = if (clockLeft) Arrangement.End else Arrangement.Start) {
           // Size (Fugueti > Top bar > Look) scales every dp and sp of the pills; color and opacity tint their background.
@@ -251,10 +261,13 @@ fun TopBar(
               appMoving = null; appMoveStart = null; appPending[0] = null
               onAppMoving(false)
           }
-          LaunchedEffect(closeMenus) {
+          // Collected, not a key: as a parameter each HOME press recomposed the home screen and this bar.
+          val onHome by androidx.compose.runtime.rememberUpdatedState {
               appMenuFor = null
+              menuFor = null
               if (appMoving != null) endAppMove(restore = true)
           }
+          LaunchedEffect(closeMenus) { closeMenus?.let { count -> androidx.compose.runtime.snapshotFlow { count.intValue }.collect { onHome() } } }
           LaunchedEffect(appMoving, layout.entries) { appMoving?.let { runCatching { appFocus[it]?.requestFocus() } } }
           fun appMoveKeys(pkg: String) = Modifier.onPreviewKeyEvent { e ->
               if (appMoving != pkg) return@onPreviewKeyEvent false
@@ -302,7 +315,6 @@ fun TopBar(
                   }
               }
           }
-          LaunchedEffect(closeMenus) { menuFor = null }
           // The moved entry keeps focus while its composable changes place.
           LaunchedEffect(moving, layout) { moving?.let { runCatching { focuser(it).requestFocus() } } }
           menuFor?.let { item ->
@@ -338,7 +350,8 @@ fun TopBar(
                     else -> PillHeight
                 }
             }.fold(PillGap * (pills.size - 1)) { sum, w -> sum + w }
-            val scale = layout.scale * (barRoom / (needed * layout.scale)).coerceIn(0.5f, 1f)
+            val fit by remember(needed, layout.scale) { androidx.compose.runtime.derivedStateOf { (barRoom.value / (needed * layout.scale)).coerceIn(0.5f, 1f) } }
+            val scale = layout.scale * fit
           PillStyle(layout, scale) {
             pills.forEachIndexed { i, pill -> key(pill) {
                 if (i > 0) Spacer(Modifier.width(PillGap))
@@ -749,7 +762,7 @@ fun ClockWeather(
     clockStyle: ClockStyle,
     weather: Weather?,
     modifier: Modifier = Modifier,
-    weatherAlpha: Float = 1f,
+    weatherAlpha: () -> Float = { 1f },
     /** Clock on the left of the bar: everything aligns to its start edge and overflows to the right. */
     alignStart: Boolean = false,
 ) {
@@ -775,7 +788,7 @@ fun ClockWeather(
                 if (alignStart) temp()
             }
             if (layout == ClockLayout.BLOCK && weather != null) Column(
-                Modifier.alpha(weatherAlpha).padding(top = 4.dp).width(0.dp).wrapContentWidth(h, unbounded = true),
+                Modifier.graphicsLayer { alpha = weatherAlpha() }.padding(top = 4.dp).width(0.dp).wrapContentWidth(h, unbounded = true),
                 horizontalAlignment = h,
             ) {
                 DetailText(stringResource(weather.description) + " · ${weather.minTemperature}–${weather.maxTemperature}°")
@@ -787,7 +800,7 @@ fun ClockWeather(
     Column(modifier, horizontalAlignment = h) {
         Box(Modifier.heightIn(min = IconRowHeight), contentAlignment = box) { Clock(clockStyle, belowAlpha = weatherAlpha) }
         Spacer(Modifier.height(LabelClearance - IconRowHeight))
-        if (weather != null) Box(Modifier.alpha(weatherAlpha).width(0.dp).wrapContentWidth(h, unbounded = true)) {
+        if (weather != null) Box(Modifier.graphicsLayer { alpha = weatherAlpha() }.width(0.dp).wrapContentWidth(h, unbounded = true)) {
             when (layout) {
                 ClockLayout.LINE -> Text(
                     "${weather.temperature}${unit(weather)} · ${stringResource(weather.description)} · " +

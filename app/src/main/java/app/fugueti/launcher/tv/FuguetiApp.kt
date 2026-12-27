@@ -10,7 +10,6 @@ import kotlinx.coroutines.launch
 import coil3.disk.DiskCache
 import coil3.disk.directory
 import coil3.memory.MemoryCache
-import coil3.request.allowRgb565
 import coil3.request.crossfade
 import app.fugueti.launcher.tv.data.AppImageLoader
 import app.fugueti.launcher.tv.data.AppRepository
@@ -72,8 +71,6 @@ class FuguetiApp : Application(), SingletonImageLoader.Factory {
         ImageLoader.Builder(context)
             .memoryCache { MemoryCache.Builder().maxSizePercent(context, if (lowRam) 0.10 else 0.20).build() }
             .diskCache { DiskCache.Builder().directory(cacheDir.resolve("img")).maxSizeBytes(64L shl 20).build() }
-            // Posters are photos: RGB_565 halves their memory and banding does not show.
-            .allowRgb565(lowRam)
             .crossfade(false)
             // At most 2 posters decoded at a time: entering a row started ~30 decodes on 4–5 threads
             // and the Sony's UI thread went without CPU (844 ms frame); posters now arrive in turn.

@@ -84,17 +84,22 @@ fun Wallpaper(settings: LauncherSettings, customFile: File, featuredArt: ImageBi
     // Highlight art replaces the wallpaper (its shading is baked in). Switching items, or scrolling
     // the spotlight off screen ([featuredArt] null), dips through the wallpaper: the shown art fades
     // out, then the next fades in, so only one full-screen image is ever drawn (the GPU is the limit
-    // on these TVs). Low-RAM TVs swap items at once.
+    // on these TVs). Low-RAM TVs swap items at once, but fade on the way down and back up.
     val lowRam = remember(context) { (context.applicationContext as app.fugueti.launcher.tv.FuguetiApp).lowRam }
     var shown by remember { mutableStateOf<ImageBitmap?>(null) }
     val alpha = remember { Animatable(1f) }
     LaunchedEffect(featuredArt, featuredFaint) {
         if (lowRam && featuredArt != null) {
-            // From nothing (coming back up) straight to its level; only the way down is slow.
             val level = if (featuredFaint) FEATURED_FAINT else 1f
-            val same = featuredArt === shown
+            val swap = shown != null && featuredArt !== shown
             shown = featuredArt
-            if (same && featuredFaint) alpha.animateTo(level, tween(FEATURED_LEAVE_MS, easing = LinearEasing)) else alpha.snapTo(level)
+            // Up and down it fades: from faint to full in one frame, some TV panels show patches of
+            // false color on skin. The very first art is already at its level (alpha starts at 1).
+            when {
+                swap -> alpha.snapTo(level)
+                featuredFaint -> alpha.animateTo(level, tween(FEATURED_LEAVE_MS, easing = LinearEasing))
+                else -> alpha.animateTo(level, tween(FEATURED_DIP_MS, easing = LinearEasing))
+            }
             return@LaunchedEffect
         }
         if (featuredArt !== shown) {
@@ -214,7 +219,7 @@ private fun debugProp(name: String): String? {
     return value?.takeIf { it.isNotEmpty() }
 }
 
-/** Each half of the dip between spotlight items (out, then in), art and text; the art only on TVs that are not low-RAM. */
+/** Each half of the dip between spotlight items (out, then in), art and text (on low-RAM TVs the art only coming back up). */
 internal const val FEATURED_DIP_MS = 400
 /** The art, and the text with it, leaving for the rows. */
 internal const val FEATURED_LEAVE_MS = 500

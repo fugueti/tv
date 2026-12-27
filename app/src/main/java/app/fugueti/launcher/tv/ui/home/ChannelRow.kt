@@ -24,11 +24,13 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
@@ -172,7 +174,8 @@ fun ChannelRow(
     // Focus entering the row: the whole row (with the title line under the cards) scrolls into view.
     // Requested on the row, not the card, so only the vertical list moves and the row never slides sideways.
     var rowFocused by remember { mutableStateOf(false) }
-    LaunchedEffect(rowFocused, showTitle) { if (rowFocused && showTitle) bringIntoView.bringIntoView() }
+    // Collected, not a key: as a key each ▲/▼ recomposed the row left and the one entered.
+    LaunchedEffect(showTitle) { if (showTitle) snapshotFlow { rowFocused }.collectLatest { if (it) bringIntoView.bringIntoView() } }
 
     Column(Modifier.bringsRow(rowScroll, index).bringIntoViewRequester(bringIntoView).onFocusChanged { rowFocused = it.hasFocus }, verticalArrangement = Arrangement.spacedBy(6.dp)) {
         // Always while the row moves: it tells which one it is.
@@ -391,23 +394,32 @@ private fun ProgramCard(
             )
         }
     }
-        // Title of the focused card under it (a line kept for every card, so rows never shift).
-        if (showTitle) Text(
-            // Not while its menu is open: the menu shows the title right there.
-            text = if (focused && !menuOpen) program.title else "",
-            style = homeTextStyle(15),
-            color = Color.White,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            // Too long for the card (YouTube videos): it scrolls once, after a moment: each turn draws the
-            // screen nonstop (most of a core on a slow TV). A title that fits never moves.
-            // Posters and small cards are too narrow to read a title in: it takes some of the empty space beside it.
-            modifier = Modifier.padding(top = 14.dp)
-                .besideCard(maxOf(width, TitleMin * LocalHomeTextScale.current), focused).then(
-                if (focused && !menuOpen) Modifier.basicMarquee(iterations = 1, initialDelayMillis = 1_000, velocity = 40.dp) else Modifier,
-            ),
-        )
+        if (showTitle) CardTitle(program.title, width) { focused && !menuOpen }
     }
+}
+
+/**
+ * Title of the focused card under it (a line kept for every card, so rows never shift). [shown] is read
+ * here only: a focus move recomposes the two titles, not their cards.
+ */
+@Composable
+private fun CardTitle(title: String, cardWidth: Dp, shown: () -> Boolean) {
+    // Not while its menu is open: the menu shows the title right there.
+    val on = shown()
+    Text(
+        text = if (on) title else "",
+        style = homeTextStyle(13),
+        color = Color.White,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+        // Too long for the card (YouTube videos): it scrolls once, after a moment: each turn draws the
+        // screen nonstop (most of a core on a slow TV). A title that fits never moves.
+        // Posters and small cards are too narrow to read a title in: it takes some of the empty space beside it.
+        modifier = Modifier.padding(top = 14.dp)
+            .besideCard(maxOf(cardWidth, TitleMin * LocalHomeTextScale.current), on).then(
+            if (on) Modifier.basicMarquee(iterations = 1, initialDelayMillis = 1_000, velocity = 40.dp) else Modifier,
+        ),
+    )
 }
 
 /**
